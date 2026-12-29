@@ -12,12 +12,21 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 class ThemePreference(private val context: Context) {
 
     private val KEY_DARK = booleanPreferencesKey("dark_theme")
+    private val KEY_UPI_OCR_DIAGNOSTICS = booleanPreferencesKey("upi_ocr_diagnostics")
 
     val isDarkTheme: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_DARK] ?: true
     }
 
+    val isUpiOcrDiagnosticsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_UPI_OCR_DIAGNOSTICS] ?: false
+    }
+
     suspend fun setDarkTheme(dark: Boolean) {
         context.dataStore.edit { it[KEY_DARK] = dark }
+    }
+
+    suspend fun setUpiOcrDiagnosticsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_UPI_OCR_DIAGNOSTICS] = enabled }
     }
 }

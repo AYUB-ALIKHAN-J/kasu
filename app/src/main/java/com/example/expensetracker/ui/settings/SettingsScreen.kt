@@ -28,8 +28,11 @@ import com.example.expensetracker.ui.components.PrimaryButton
 import com.example.expensetracker.ui.components.UpdateDot
 import com.example.expensetracker.ui.theme.AppDimensions
 import com.example.expensetracker.ui.theme.AppSpacing
+import com.example.expensetracker.data.upi.UpiPaymentStatus
 import com.example.expensetracker.ui.updates.CheckNowMessage
 import com.example.expensetracker.ui.updates.UpdateUiState
+import com.example.expensetracker.ui.upi.UpiDiagnosticsStage
+import com.example.expensetracker.ui.upi.UpiOcrDiagnostics
 
 @Composable
 fun SettingsScreen(
@@ -41,9 +44,13 @@ fun SettingsScreen(
     updateState: UpdateUiState,
     onCheckNow: () -> Unit,
     onUpdateClick: () -> Unit,
+    diagnosticsEnabled: Boolean = false,
+    upiOcrDiagnostics: UpiOcrDiagnostics? = null,
+    onDiagnosticsEnabledChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val darkAppearanceLabel = stringResource(R.string.settings_dark_appearance)
+    val diagnosticsLabel = stringResource(R.string.settings_upi_ocr_diagnostics)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -161,5 +168,114 @@ fun SettingsScreen(
                 }
             }
         }
+        val diagnosticsChange = onDiagnosticsEnabledChange
+        if (diagnosticsChange != null) {
+            item(key = "debug-diagnostics") {
+                GroupedSection(title = stringResource(R.string.settings_diagnostics)) {
+                    ListRow(
+                        title = stringResource(R.string.settings_upi_ocr_diagnostics),
+                        subtitle = stringResource(R.string.settings_upi_ocr_diagnostics_description),
+                        trailingContent = {
+                            Switch(
+                                checked = diagnosticsEnabled,
+                                onCheckedChange = diagnosticsChange,
+                                modifier = Modifier.semantics {
+                                    contentDescription = diagnosticsLabel
+                                },
+                            )
+                        },
+                    )
+                    if (diagnosticsEnabled) {
+                        UpiDiagnosticsDetails(upiOcrDiagnostics)
+                    }
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun UpiDiagnosticsDetails(diagnostics: UpiOcrDiagnostics?) {
+    if (diagnostics == null) {
+        Text(
+            text = stringResource(R.string.settings_upi_diagnostics_not_run),
+            modifier = Modifier.padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
+    val stageLabel = stringResource(
+        when (diagnostics.stage) {
+            UpiDiagnosticsStage.SHARE_RECEIVED -> R.string.settings_upi_diag_stage_share_received
+            UpiDiagnosticsStage.IMAGE_COPIED -> R.string.settings_upi_diag_stage_image_copied
+            UpiDiagnosticsStage.BITMAP_DECODED -> R.string.settings_upi_diag_stage_bitmap_decoded
+            UpiDiagnosticsStage.IMAGE_OPENED -> R.string.settings_upi_diag_stage_image_opened
+            UpiDiagnosticsStage.OCR_COMPLETE -> R.string.settings_upi_diag_stage_ocr_complete
+            UpiDiagnosticsStage.TEXT_RECEIVED -> R.string.settings_upi_diag_stage_text_received
+            UpiDiagnosticsStage.PARSED -> R.string.settings_upi_diag_stage_parsed
+        },
+    )
+    val imageOpened = diagnosticResult(diagnostics.imageOpened)
+    val bitmapSize = if (diagnostics.bitmapWidthPx != null && diagnostics.bitmapHeightPx != null) {
+        stringResource(
+            R.string.settings_upi_diag_bitmap_size,
+            diagnostics.bitmapWidthPx,
+            diagnostics.bitmapHeightPx,
+        )
+    } else {
+        stringResource(R.string.settings_upi_diag_not_reached)
+    }
+    val ocrText = diagnostics.ocrReturnedText?.let { returnedText ->
+        stringResource(
+            R.string.settings_upi_diag_ocr_text,
+            diagnosticResult(returnedText),
+            diagnostics.ocrLineCount ?: 0,
+        )
+    } ?: stringResource(R.string.settings_upi_diag_not_reached)
+    val foundAmount = diagnosticResult(diagnostics.foundAmount)
+    val foundPayee = diagnosticResult(diagnostics.foundPayee)
+    val foundDate = diagnosticResult(diagnostics.foundDate)
+    val status = diagnostics.paymentStatus?.let { paymentStatus ->
+        stringResource(
+            when (paymentStatus) {
+                UpiPaymentStatus.SUCCESS -> R.string.upi_status_success
+                UpiPaymentStatus.FAILED -> R.string.upi_status_failed
+                UpiPaymentStatus.PENDING -> R.string.upi_status_pending
+                UpiPaymentStatus.UNKNOWN -> R.string.upi_status_unknown
+            },
+        )
+    } ?: stringResource(R.string.settings_upi_diag_not_reached)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
+    ) {
+        Text(stringResource(R.string.settings_upi_diag_stage, stageLabel), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.settings_upi_diag_image_opened, imageOpened), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.settings_upi_diag_bitmap, bitmapSize), style = MaterialTheme.typography.bodySmall)
+        Text(ocrText, style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(R.string.settings_upi_diag_parser_fields, foundAmount, foundPayee, foundDate),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(stringResource(R.string.settings_upi_diag_status, status), style = MaterialTheme.typography.bodySmall)
+        if (diagnostics.failed) {
+            Text(
+                stringResource(R.string.settings_upi_diag_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun diagnosticResult(value: Boolean?): String = when (value) {
+    true -> stringResource(R.string.settings_upi_diag_yes)
+    false -> stringResource(R.string.settings_upi_diag_no)
+    null -> stringResource(R.string.settings_upi_diag_not_reached)
 }

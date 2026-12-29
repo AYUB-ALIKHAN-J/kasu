@@ -15,20 +15,31 @@ class UpiTextParserTest {
     fun `Google Pay paid receipt extracts payment fields`() {
         val parsed = UpiTextParser.parse(
             """To Test Payee Alpha
-                |₹1,234.50
+                |+91 ••••• ·0000
+                |₹134
+                |Test basket
+                |Pay again
                 |Completed
-                |22 May 2025, 4:32 PM
-                |Bank of Baroda 0000
+                |11 Aug 2025, 6:45 pm
+                |Example Bank 0000
                 |UPI reference number
                 |000000000000001
+                |To: TEST PAYEE
+                |••••test-payee@invalid on Google Pay
+                |From: TEST SENDER (Example Bank)
+                |••••-0000@invalid on Google Pay
+                |Google transaction ID
+                |TEST-TRANSACTION-ID
+                |Google Pay
             """.trimMargin(),
         )
 
         assertEquals(UpiSource.GPAY, parsed.source)
         assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
         assertEquals(TransactionKind.EXPENSE, parsed.kind)
-        assertEquals(123_450L, parsed.amountPaise)
+        assertEquals(13_400L, parsed.amountPaise)
         assertEquals("Test Payee Alpha", parsed.payee)
+        assertEquals("Test basket", parsed.note)
         assertEquals("0000", parsed.accountLastFourDigits)
         assertEquals("000000000000001", parsed.reference)
         assertNotNull(parsed.timestampMillis)
@@ -38,10 +49,11 @@ class UpiTextParserTest {
     fun `Google Pay received receipt is income`() {
         val parsed = UpiTextParser.parse(
             """From Test Payee Beta
-                |₹750.00
+                |₹750
                 |Completed
-                |11 Jun 2025, 10:15 AM
+                |11 Jun 2025, 10:15 am
                 |UPI reference number: 000000000098
+                |Google Pay
             """.trimMargin(),
         )
 
@@ -55,10 +67,19 @@ class UpiTextParserTest {
     @Test
     fun `PhonePe paid receipt extracts UTR and debit account`() {
         val parsed = UpiTextParser.parse(
-            """Paid to Test Payee Gamma ₹349.00
-                |Transaction Successful
-                |16 Aug 2025 9:17 PM
-                |XX 0001
+            """Transaction Successful
+                |03:00 pm on 11 Aug 2025
+                |Paid to
+                |Test Merchant ₹20
+                |fake.payee@invalid
+                |Transfer Details
+                |Message
+                |Bike parking
+                |PhonePe Transaction ID
+                |TTEST000000000000
+                |Debited from
+                |XX0001
+                |₹20
                 |UTR: 000000000012
             """.trimMargin(),
         )
@@ -66,15 +87,17 @@ class UpiTextParserTest {
         assertEquals(UpiSource.PHONEPE, parsed.source)
         assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
         assertEquals(TransactionKind.EXPENSE, parsed.kind)
-        assertEquals(34_900L, parsed.amountPaise)
-        assertEquals("Test Payee Gamma", parsed.payee)
+        assertEquals(2_000L, parsed.amountPaise)
+        assertEquals("Test Merchant", parsed.payee)
+        assertEquals("Bike parking", parsed.note)
         assertEquals("0001", parsed.accountLastFourDigits)
         assertEquals("000000000012", parsed.reference)
+        assertNotNull(parsed.timestampMillis)
     }
 
     @Test
     fun `failed screen is never classified as successful`() {
-        val parsed = UpiTextParser.parse("To Test Shop\n₹99.00\nPayment failed")
+        val parsed = UpiTextParser.parse("To Test Shop\n₹99\nPayment failed")
 
         assertEquals(UpiPaymentStatus.FAILED, parsed.status)
         assertEquals(9_900L, parsed.amountPaise)

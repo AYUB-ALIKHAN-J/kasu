@@ -21,6 +21,15 @@ class UpiImageProcessor(
     private val context: Context,
     private val ioDispatcher: CoroutineDispatcher,
 ) {
+    data class ImageDimensions(
+        val widthPx: Int,
+        val heightPx: Int,
+    )
+
+    data class OpenedOcrImage(
+        val inputImage: InputImage,
+    )
+
     suspend fun cleanupPrivateCopies() = withContext(ioDispatcher) {
         val directory = File(context.cacheDir, "upi-capture")
         directory.listFiles()?.forEach { file ->
@@ -77,12 +86,22 @@ class UpiImageProcessor(
         }
     }
 
-    suspend fun recognize(file: File): String = withContext(ioDispatcher) {
-        validateImageDimensions(file)
+    suspend fun readImageDimensions(file: File): ImageDimensions = withContext(ioDispatcher) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        validateDimensions(bounds.outWidth, bounds.outHeight)
+        ImageDimensions(bounds.outWidth, bounds.outHeight)
+    }
+
+    suspend fun openForRecognition(file: File): OpenedOcrImage = withContext(ioDispatcher) {
+        val image = InputImage.fromFilePath(context, Uri.fromFile(file))
+        OpenedOcrImage(image)
+    }
+
+    suspend fun recognize(openedImage: OpenedOcrImage): String = withContext(ioDispatcher) {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
-            val image = InputImage.fromFilePath(context, Uri.fromFile(file))
-            Tasks.await(recognizer.process(image)).text
+            Tasks.await(recognizer.process(openedImage.inputImage)).text
         } finally {
             recognizer.close()
         }
@@ -97,12 +116,6 @@ class UpiImageProcessor(
             file.absolutePath,
             BitmapFactory.Options().apply { inSampleSize = sampleSize },
         )
-    }
-
-    private fun validateImageDimensions(file: File) {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        validateDimensions(bounds.outWidth, bounds.outHeight)
     }
 
     private fun validateDimensions(width: Int, height: Int) {

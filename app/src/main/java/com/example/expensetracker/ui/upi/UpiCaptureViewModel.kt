@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.expensetracker.BuildConfig
 import com.example.expensetracker.data.db.AppDatabase
 import com.example.expensetracker.data.model.Account
 import com.example.expensetracker.data.model.Category
@@ -54,6 +55,30 @@ enum class UpiReviewNotice {
     SAVE_FAILED,
 }
 
+enum class UpiDiagnosticsStage {
+    SHARE_RECEIVED,
+    IMAGE_COPIED,
+    BITMAP_DECODED,
+    IMAGE_OPENED,
+    OCR_COMPLETE,
+    TEXT_RECEIVED,
+    PARSED,
+}
+
+data class UpiOcrDiagnostics(
+    val stage: UpiDiagnosticsStage,
+    val failed: Boolean = false,
+    val imageOpened: Boolean = false,
+    val bitmapWidthPx: Int? = null,
+    val bitmapHeightPx: Int? = null,
+    val ocrReturnedText: Boolean? = null,
+    val ocrLineCount: Int? = null,
+    val foundAmount: Boolean? = null,
+    val foundPayee: Boolean? = null,
+    val foundDate: Boolean? = null,
+    val paymentStatus: UpiPaymentStatus? = null,
+)
+
 data class UpiReviewUiState(
     val phase: UpiReviewPhase = UpiReviewPhase.IDLE,
     val paymentStatus: UpiPaymentStatus = UpiPaymentStatus.UNKNOWN,
@@ -88,18 +113,32 @@ class UpiCaptureViewModel(
     private val imageProcessor = UpiImageProcessor(context.applicationContext, ioDispatcher)
     private val _uiState = MutableStateFlow(UpiReviewUiState())
     val uiState: StateFlow<UpiReviewUiState> = _uiState.asStateFlow()
+    private val _diagnostics = MutableStateFlow<UpiOcrDiagnostics?>(null)
+    val diagnostics: StateFlow<UpiOcrDiagnostics?> = _diagnostics.asStateFlow()
 
     private var activeShareId: Long? = null
     private var activeImageFile: File? = null
     private var processingJob: Job? = null
+    private var diagnosticsEnabled = false
 
-    fun onShareReceived(share: IncomingUpiShare) {
+    fun setDiagnosticsEnabled(enabled: Boolean) {
+        diagnosticsEnabled = BuildConfig.DEBUG && enabled
+        if (!diagnosticsEnabled) _diagnostics.value = null
+    }
+
+    fun onShareReceived(share: IncomingUpiShare, enableDiagnostics: Boolean = diagnosticsEnabled) {
+        setDiagnosticsEnabled(enableDiagnostics)
         if (activeShareId == share.id) return
         val previousProcessing = processingJob
         previousProcessing?.cancel()
         activeShareId = share.id
         deleteActiveImage()
         _uiState.value = UpiReviewUiState(phase = UpiReviewPhase.PROCESSING)
+        _diagnostics.value = if (diagnosticsEnabled) {
+            UpiOcrDiagnostics(UpiDiagnosticsStage.SHARE_RECEIVED)
+        } else {
+            null
+        }
 
         processingJob = viewModelScope.launch {
             var importedFile: File? = null
@@ -112,13 +151,44 @@ class UpiCaptureViewModel(
                 if (share.imageUri != null) {
                     importedFile = imageProcessor.copyToPrivateStorage(share.imageUri)
                     activeImageFile = importedFile
+                    updateDiagnostics { it.copy(stage = UpiDiagnosticsStage.IMAGE_COPIED) }
+                    val dimensions = imageProcessor.readImageDimensions(importedFile)
+                    updateDiagnostics {
+                        it.copy(
+                            stage = UpiDiagnosticsStage.BITMAP_DECODED,
+                            bitmapWidthPx = dimensions.widthPx,
+                            bitmapHeightPx = dimensions.heightPx,
+                        )
+                    }
                     thumbnail = imageProcessor.thumbnail(importedFile)
-                    val recognizedText = imageProcessor.recognize(importedFile)
+                    val openedImage = imageProcessor.openForRecognition(importedFile)
+                    updateDiagnostics {
+                        it.copy(
+                            stage = UpiDiagnosticsStage.IMAGE_OPENED,
+                            imageOpened = true,
+                        )
+                    }
+                    val recognizedText = imageProcessor.recognize(openedImage)
+                    updateDiagnostics {
+                        it.copy(
+                            stage = UpiDiagnosticsStage.OCR_COMPLETE,
+                            ocrReturnedText = recognizedText.isNotBlank(),
+                            ocrLineCount = recognizedText.lineSequence().count(String::isNotBlank),
+                        )
+                    }
                     parsed = UpiTextParser.parse(recognizedText)
                 } else {
+                    updateDiagnostics {
+                        it.copy(
+                            stage = UpiDiagnosticsStage.TEXT_RECEIVED,
+                            ocrReturnedText = null,
+                            ocrLineCount = null,
+                        )
+                    }
                     parsed = UpiTextParser.parse(share.text.orEmpty())
                     thumbnail = null
                 }
+                recordParsedDiagnostics(parsed)
                 populateReview(share.id, parsed, thumbnail)
             } catch (error: CancellationException) {
                 importedFile?.delete()
@@ -126,6 +196,7 @@ class UpiCaptureViewModel(
                 throw error
             } catch (_: Exception) {
                 if (activeShareId != share.id) return@launch
+                updateDiagnostics { it.copy(failed = true) }
                 val thumbnail = importedFile?.let { file ->
                     runCatching { imageProcessor.thumbnail(file) }.getOrNull()
                 }
@@ -137,6 +208,24 @@ class UpiCaptureViewModel(
                     notice = UpiReviewNotice.IMAGE_READ_FAILED,
                 )
             }
+        }
+    }
+
+    private fun recordParsedDiagnostics(parsed: ParsedUpiTransaction) {
+        updateDiagnostics {
+            it.copy(
+                stage = UpiDiagnosticsStage.PARSED,
+                foundAmount = parsed.amountPaise != null,
+                foundPayee = !parsed.payee.isNullOrBlank(),
+                foundDate = parsed.timestampMillis != null,
+                paymentStatus = parsed.status,
+            )
+        }
+    }
+
+    private fun updateDiagnostics(transform: (UpiOcrDiagnostics) -> UpiOcrDiagnostics) {
+        if (diagnosticsEnabled) {
+            _diagnostics.update { current -> current?.let(transform) }
         }
     }
 

@@ -98,6 +98,8 @@ fun ExpenseTrackerApp(
 ) {
     val themeFlow = container.themePreference.isDarkTheme
     val isDarkTheme by themeFlow.collectAsStateWithLifecycle(initialValue = true)
+    val upiDiagnosticsEnabled by container.themePreference.isUpiOcrDiagnosticsEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val backStack = rememberNavBackStack(HomeDestination)
@@ -117,11 +119,16 @@ fun ExpenseTrackerApp(
     )
     val sharedIntent by incomingShare.collectAsStateWithLifecycle()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
+    val upiOcrDiagnostics by upiCaptureViewModel.diagnostics.collectAsStateWithLifecycle()
     val updateInstaller = remember(context) { UpdateInstaller(context) }
     val installSettingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         updateViewModel.onInstallPermissionSettingsReturned(updateInstaller.canInstallPackages())
+    }
+
+    LaunchedEffect(upiCaptureViewModel, upiDiagnosticsEnabled) {
+        upiCaptureViewModel.setDiagnosticsEnabled(upiDiagnosticsEnabled)
     }
 
     LaunchedEffect(updateViewModel, updateInstaller, installSettingsLauncher) {
@@ -142,7 +149,7 @@ fun ExpenseTrackerApp(
     LaunchedEffect(sharedIntent?.id) {
         sharedIntent?.let { share ->
             showUpiReview = true
-            upiCaptureViewModel.onShareReceived(share)
+            upiCaptureViewModel.onShareReceived(share, upiDiagnosticsEnabled)
             onShareHandled(share.id)
         }
     }
@@ -286,6 +293,17 @@ fun ExpenseTrackerApp(
                             },
                             onCategoriesClick = {
                                 backStack.add(CategoriesDestination(CategoriesOrigin.Settings))
+                            },
+                            diagnosticsEnabled = BuildConfig.DEBUG && upiDiagnosticsEnabled,
+                            upiOcrDiagnostics = if (BuildConfig.DEBUG) upiOcrDiagnostics else null,
+                            onDiagnosticsEnabledChange = if (BuildConfig.DEBUG) {
+                                { enabled ->
+                                    scope.launch {
+                                        container.themePreference.setUpiOcrDiagnosticsEnabled(enabled)
+                                    }
+                                }
+                            } else {
+                                null
                             },
                         )
                     }
