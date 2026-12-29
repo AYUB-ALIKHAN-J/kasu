@@ -5,6 +5,9 @@ data class Transaction(
     val amountCents: Long,
     val note: String,
     val categoryId: Long,
+    val accountId: Long = 1L,
+    val kind: TransactionKind = TransactionKind.EXPENSE,
+    val transferToAccountId: Long? = null,
     val categoryName: String,
     val categoryEmoji: String,
     /** UTC epoch-day (days since 1970-01-01) */

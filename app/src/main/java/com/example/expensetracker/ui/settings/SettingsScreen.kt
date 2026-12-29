@@ -33,6 +33,7 @@ import com.example.expensetracker.ui.updates.UpdateUiState
 fun SettingsScreen(
     isDarkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit,
+    onAccountsClick: () -> Unit,
     onCategoriesClick: () -> Unit,
     updateState: UpdateUiState,
     onCheckNow: () -> Unit,
@@ -68,6 +69,18 @@ fun SettingsScreen(
         }
         item(key = "manage-section") {
             GroupedSettingsSection(title = stringResource(R.string.settings_manage)) {
+                GroupedSettingsRow(
+                    title = stringResource(R.string.accounts_title),
+                    onClick = onAccountsClick,
+                    trailingContent = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = AppSpacing.small),
+                        )
+                    },
+                )
                 GroupedSettingsRow(
                     title = stringResource(R.string.tab_categories),
                     onClick = onCategoriesClick,

@@ -4,20 +4,23 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [CategoryEntity::class, TransactionEntity::class],
-    version = 1,
+    entities = [CategoryEntity::class, AccountEntity::class, TransactionEntity::class],
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun categoryDao(): CategoryDao
+    abstract fun accountDao(): AccountDao
     abstract fun transactionDao(): TransactionDao
 
     companion object {
         const val OTHER_CATEGORY_ID = 1L
+        const val DEFAULT_CASH_ACCOUNT_ID = 1L
 
         private val SEED_CATEGORIES = listOf(
             CategoryEntity(id = OTHER_CATEGORY_ID, name = "Other", emoji = "📦", isSeeded = true),
@@ -28,6 +31,58 @@ abstract class AppDatabase : RoomDatabase() {
             CategoryEntity(id = 6, name = "Entertainment", emoji = "🎬", isSeeded = true),
             CategoryEntity(id = 7, name = "Bills", emoji = "🧾", isSeeded = true),
         )
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val createdAtMillis = System.currentTimeMillis()
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `accounts` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `opening_balance_paise` INTEGER NOT NULL,
+                        `last_four_digits` TEXT,
+                        `allow_negative` INTEGER NOT NULL,
+                        `created_at_millis` INTEGER NOT NULL
+                    )""".trimIndent()
+                )
+                db.execSQL(
+                    "INSERT INTO `accounts` (`id`, `name`, `type`, `opening_balance_paise`, `last_four_digits`, `allow_negative`, `created_at_millis`) " +
+                        "VALUES ($DEFAULT_CASH_ACCOUNT_ID, 'Cash', 'CASH', 0, NULL, 1, $createdAtMillis)"
+                )
+                db.execSQL("ALTER TABLE `transactions` RENAME TO `transactions_v1`")
+                db.execSQL("DROP INDEX IF EXISTS `index_transactions_category_id`")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `transactions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `amount_cents` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `category_id` INTEGER NOT NULL DEFAULT 1,
+                        `utc_day` INTEGER NOT NULL,
+                        `utc_month` INTEGER NOT NULL,
+                        `utc_year` INTEGER NOT NULL,
+                        `local_timestamp_ms` INTEGER NOT NULL,
+                        `account_id` INTEGER NOT NULL,
+                        `kind` TEXT NOT NULL DEFAULT 'EXPENSE',
+                        `transfer_to_account_id` INTEGER,
+                        FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET DEFAULT,
+                        FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`transfer_to_account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )""".trimIndent()
+                )
+                db.execSQL(
+                    """INSERT INTO `transactions` (
+                        `id`, `amount_cents`, `note`, `category_id`, `utc_day`, `utc_month`, `utc_year`,
+                        `local_timestamp_ms`, `account_id`, `kind`, `transfer_to_account_id`
+                    ) SELECT `id`, `amount_cents`, `note`, `category_id`, `utc_day`, `utc_month`, `utc_year`,
+                        `local_timestamp_ms`, $DEFAULT_CASH_ACCOUNT_ID, 'EXPENSE', NULL FROM `transactions_v1`""".trimIndent()
+                )
+                db.execSQL("DROP TABLE `transactions_v1`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_category_id` ON `transactions` (`category_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_account_id` ON `transactions` (`account_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_transfer_to_account_id` ON `transactions` (`transfer_to_account_id`)")
+            }
+        }
 
         @Volatile private var INSTANCE: AppDatabase? = null
 
@@ -47,8 +102,13 @@ abstract class AppDatabase : RoomDatabase() {
                                     arrayOf<Any>(cat.id, cat.name, cat.emoji, if (cat.isSeeded) 1 else 0),
                                 )
                             }
+                            db.execSQL(
+                                "INSERT OR IGNORE INTO accounts(id, name, type, opening_balance_paise, last_four_digits, allow_negative, created_at_millis) VALUES(?,?,?,?,?,?,?)",
+                                arrayOf<Any?>(DEFAULT_CASH_ACCOUNT_ID, "Cash", "CASH", 0L, null, 1, System.currentTimeMillis()),
+                            )
                         }
                     })
+                    .addMigrations(MIGRATION_1_2)
                     .build()
                     .also { INSTANCE = it }
             }

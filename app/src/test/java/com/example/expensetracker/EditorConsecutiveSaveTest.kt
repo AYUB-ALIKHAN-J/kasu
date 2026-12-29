@@ -4,6 +4,7 @@ import com.example.expensetracker.data.db.AppDatabase
 import com.example.expensetracker.data.model.Category
 import com.example.expensetracker.data.model.Transaction
 import com.example.expensetracker.data.repository.CategoryRepository
+import com.example.expensetracker.data.repository.AccountRepository
 import com.example.expensetracker.data.repository.TransactionRepository
 import com.example.expensetracker.ui.transactions.TransactionEditorViewModel
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,7 @@ class EditorConsecutiveSaveTest {
         override suspend fun add(name: String, emoji: String): Long = 0L
         override suspend fun delete(category: Category): Boolean = false
     }
+    private val fakeAccountRepo = AccountRepository(null, fakeTransactionRepo)
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -58,7 +60,7 @@ class EditorConsecutiveSaveTest {
 
     @Test
     fun `first save sets saved to true`() = runTest {
-        val vm = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo)
+        val vm = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo, fakeAccountRepo)
         vm.onAmountChange("10.00")
         vm.save()
         dispatcher.scheduler.advanceUntilIdle()
@@ -67,7 +69,7 @@ class EditorConsecutiveSaveTest {
 
     @Test
     fun `save converts decimal rupees to exact whole paise`() = runTest {
-        val vm = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo)
+        val vm = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo, fakeAccountRepo)
         vm.onAmountChange("0.29")
         vm.save()
         dispatcher.scheduler.advanceUntilIdle()
@@ -77,14 +79,14 @@ class EditorConsecutiveSaveTest {
 
     @Test
     fun `fresh ViewModel starts with saved false and empty state`() = runTest {
-        val vm1 = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo)
+        val vm1 = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo, fakeAccountRepo)
         vm1.onAmountChange("5.00")
         vm1.save()
         dispatcher.scheduler.advanceUntilIdle()
         assertTrue(vm1.state.first().saved, "First VM should be saved")
 
         // New instance simulates the session-key fix creating a fresh ViewModel
-        val vm2 = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo)
+        val vm2 = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo, fakeAccountRepo)
         assertFalse(vm2.state.first().saved, "New VM must start with saved=false")
         assertFalse(vm2.state.first().isSaving, "New VM must start with isSaving=false")
         assertTrue(vm2.state.first().amountText.isEmpty(), "New VM must start with empty amount")
@@ -92,12 +94,12 @@ class EditorConsecutiveSaveTest {
 
     @Test
     fun `second save on fresh ViewModel completes successfully`() = runTest {
-        val vm1 = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo)
+        val vm1 = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo, fakeAccountRepo)
         vm1.onAmountChange("10.00")
         vm1.save()
         dispatcher.scheduler.advanceUntilIdle()
 
-        val vm2 = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo)
+        val vm2 = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo, fakeAccountRepo)
         vm2.onAmountChange("20.00")
         vm2.save()
         dispatcher.scheduler.advanceUntilIdle()

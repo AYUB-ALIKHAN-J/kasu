@@ -16,6 +16,9 @@ data object GoalsDestination : NavKey
 data object SettingsDestination : NavKey
 
 @Serializable
+data object AccountsDestination : NavKey
+
+@Serializable
 data object UpdateDestination : NavKey
 
 @Serializable

@@ -4,6 +4,7 @@ import com.example.expensetracker.data.db.TransactionDao
 import com.example.expensetracker.data.db.TransactionEntity
 import com.example.expensetracker.data.db.TransactionWithCategory
 import com.example.expensetracker.data.model.Transaction
+import com.example.expensetracker.data.model.TransactionKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -16,6 +17,9 @@ open class TransactionRepository(private val dao: TransactionDao?) {
     open fun monthTotal(year: Int, month: Int): Flow<Long> =
         dao?.observeMonthTotal(year, month)?.map { it ?: 0L } ?: kotlinx.coroutines.flow.flowOf(0L)
 
+    open fun monthIncomeTotal(year: Int, month: Int): Flow<Long> =
+        dao?.observeMonthIncomeTotal(year, month)?.map { it ?: 0L } ?: kotlinx.coroutines.flow.flowOf(0L)
+
     open suspend fun save(transaction: Transaction): Long {
         val dao = dao ?: return 0L
         val entity = TransactionEntity(
@@ -23,6 +27,9 @@ open class TransactionRepository(private val dao: TransactionDao?) {
             amountCents = transaction.amountCents,
             note = transaction.note,
             categoryId = transaction.categoryId,
+            accountId = transaction.accountId,
+            kind = transaction.kind.name,
+            transferToAccountId = transaction.transferToAccountId,
             utcDay = transaction.utcDay,
             utcMonth = transaction.utcMonth,
             utcYear = transaction.utcYear,
@@ -40,6 +47,9 @@ open class TransactionRepository(private val dao: TransactionDao?) {
         amountCents = amountCents,
         note = note,
         categoryId = categoryId,
+        accountId = accountId,
+        kind = runCatching { TransactionKind.valueOf(kind) }.getOrDefault(TransactionKind.EXPENSE),
+        transferToAccountId = transferToAccountId,
         categoryName = categoryName,
         categoryEmoji = categoryEmoji,
         utcDay = utcDay,

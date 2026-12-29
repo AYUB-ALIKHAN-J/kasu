@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.expensetracker.R
 import com.example.expensetracker.data.model.Transaction
+import com.example.expensetracker.data.model.TransactionKind
 import com.example.expensetracker.ui.theme.AppSpacing
 import com.example.expensetracker.util.MoneyFormatter
 
@@ -101,6 +102,11 @@ private fun TransactionRow(
             Spacer(modifier = Modifier.width(AppSpacing.medium))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
+                    text = stringResource(transaction.kind.labelResource()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
                     text = transaction.categoryName,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -127,4 +133,10 @@ private fun TransactionRow(
             }
         }
     }
+}
+
+private fun TransactionKind.labelResource(): Int = when (this) {
+    TransactionKind.EXPENSE -> R.string.transaction_kind_expense
+    TransactionKind.INCOME -> R.string.transaction_kind_income
+    TransactionKind.TRANSFER -> R.string.transaction_kind_transfer
 }

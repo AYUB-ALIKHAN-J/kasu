@@ -12,6 +12,9 @@ data class TransactionWithCategory(
     val amountCents: Long,
     val note: String,
     val categoryId: Long,
+    val accountId: Long,
+    val kind: String,
+    val transferToAccountId: Long?,
     val categoryName: String,
     val categoryEmoji: String,
     val utcDay: Int,
@@ -26,6 +29,8 @@ interface TransactionDao {
         """
         SELECT t.id, t.amount_cents AS amountCents, t.note,
                t.category_id AS categoryId,
+             t.account_id AS accountId, t.kind AS kind,
+             t.transfer_to_account_id AS transferToAccountId,
                c.name AS categoryName, c.emoji AS categoryEmoji,
                t.utc_day AS utcDay, t.utc_month AS utcMonth, t.utc_year AS utcYear,
                t.local_timestamp_ms AS localTimestampMs
@@ -40,6 +45,8 @@ interface TransactionDao {
         """
         SELECT t.id, t.amount_cents AS amountCents, t.note,
                t.category_id AS categoryId,
+             t.account_id AS accountId, t.kind AS kind,
+             t.transfer_to_account_id AS transferToAccountId,
                c.name AS categoryName, c.emoji AS categoryEmoji,
                t.utc_day AS utcDay, t.utc_month AS utcMonth, t.utc_year AS utcYear,
                t.local_timestamp_ms AS localTimestampMs
@@ -59,6 +66,9 @@ interface TransactionDao {
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    @Query("SELECT SUM(amount_cents) FROM transactions WHERE utc_year = :year AND utc_month = :month")
+    @Query("SELECT SUM(ABS(amount_cents)) FROM transactions WHERE kind = 'EXPENSE' AND utc_year = :year AND utc_month = :month")
     fun observeMonthTotal(year: Int, month: Int): Flow<Long?>
+
+    @Query("SELECT SUM(ABS(amount_cents)) FROM transactions WHERE kind = 'INCOME' AND utc_year = :year AND utc_month = :month")
+    fun observeMonthIncomeTotal(year: Int, month: Int): Flow<Long?>
 }

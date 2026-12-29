@@ -14,9 +14,9 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class CategoryDeletePolicyTest {
@@ -52,7 +52,7 @@ class CategoryDeletePolicyTest {
             isSeeded = true,
         )
         val result = repo.delete(seeded)
-        assertFalse(result, "Seeded category should not be deletable")
+        assertFalse("Seeded category should not be deletable", result)
     }
 
     @Test
@@ -60,7 +60,7 @@ class CategoryDeletePolicyTest {
         val id = db.categoryDao().insert(CategoryEntity(name = "Custom", emoji = "🎯", isSeeded = false))
         val custom = Category(id = id, name = "Custom", emoji = "🎯", isSeeded = false)
         val result = repo.delete(custom)
-        assertTrue(result, "Custom category should be deletable")
+        assertTrue("Custom category should be deletable", result)
     }
 
     @Test
@@ -83,6 +83,6 @@ class CategoryDeletePolicyTest {
         repo.delete(cat)
 
         val tx = db.transactionDao().getById(txId)
-        assertEquals(AppDatabase.OTHER_CATEGORY_ID, tx?.categoryId, "Transaction should be rehomed to Other")
+        assertEquals("Transaction should be rehomed to Other", AppDatabase.OTHER_CATEGORY_ID, tx?.categoryId)
     }
 }

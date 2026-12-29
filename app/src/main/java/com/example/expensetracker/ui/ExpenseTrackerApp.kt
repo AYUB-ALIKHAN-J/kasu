@@ -52,12 +52,15 @@ import com.example.expensetracker.AppContainer
 import com.example.expensetracker.R
 import com.example.expensetracker.ui.categories.CategoriesScreen
 import com.example.expensetracker.ui.categories.CategoriesViewModel
+import com.example.expensetracker.ui.accounts.AccountsScreen
+import com.example.expensetracker.ui.accounts.AccountsViewModel
 import com.example.expensetracker.ui.goals.GoalsScreen
 import com.example.expensetracker.ui.home.HomeScreen
 import com.example.expensetracker.ui.home.HomeViewModel
 import com.example.expensetracker.ui.navigation.AppBottomBar
 import com.example.expensetracker.ui.navigation.CategoriesDestination
 import com.example.expensetracker.ui.navigation.CategoriesOrigin
+import com.example.expensetracker.ui.navigation.AccountsDestination
 import com.example.expensetracker.ui.navigation.GoalsDestination
 import com.example.expensetracker.ui.navigation.HomeDestination
 import com.example.expensetracker.ui.navigation.MainTab
@@ -66,6 +69,7 @@ import com.example.expensetracker.ui.navigation.TransactionsDestination
 import com.example.expensetracker.ui.navigation.UpdateDestination
 import com.example.expensetracker.ui.navigation.rememberReduceMotionPreference
 import com.example.expensetracker.ui.settings.SettingsScreen
+import com.example.expensetracker.ui.theme.AppDimensions
 import com.example.expensetracker.ui.theme.ExpenseTrackerTheme
 import com.example.expensetracker.ui.transactions.TransactionEditorScreen
 import com.example.expensetracker.ui.transactions.TransactionEditorViewModel
@@ -142,6 +146,7 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 LargeTopAppBar(
+                    expandedHeight = AppDimensions.largeTopBarExpandedHeight,
                     title = {
                         Text(
                             text = when (currentDestination) {
@@ -149,6 +154,7 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                                 is TransactionsDestination -> stringResource(R.string.tab_transactions)
                                 is GoalsDestination -> stringResource(R.string.tab_goals)
                                 is SettingsDestination -> stringResource(R.string.tab_settings)
+                                is AccountsDestination -> stringResource(R.string.accounts_title)
                                 is UpdateDestination -> stringResource(R.string.update_title)
                                 is CategoriesDestination -> stringResource(R.string.tab_categories)
                                 else -> stringResource(R.string.app_name)
@@ -157,7 +163,7 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                         )
                     },
                     navigationIcon = {
-                        if (currentDestination is CategoriesDestination || currentDestination is UpdateDestination) {
+                        if (currentDestination is CategoriesDestination || currentDestination is UpdateDestination || currentDestination is AccountsDestination) {
                             IconButton(onClick = { backStack.removeLastOrNull() }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -199,7 +205,10 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                     entry<HomeDestination> {
                         HomeScreen(
                             viewModel = viewModel(
-                                factory = HomeViewModel.Factory(container.transactionRepository),
+                                factory = HomeViewModel.Factory(
+                                    container.transactionRepository,
+                                    container.accountRepository,
+                                ),
                             ),
                         )
                     }
@@ -218,6 +227,7 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                     entry<SettingsDestination> {
                         SettingsScreen(
                             isDarkTheme = isDarkTheme,
+                            onAccountsClick = { backStack.add(AccountsDestination) },
                             updateState = updateState,
                             onDarkThemeChange = { dark ->
                                 scope.launch { container.themePreference.setDarkTheme(dark) }
@@ -236,6 +246,13 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                         CategoriesScreen(
                             viewModel = viewModel(
                                 factory = CategoriesViewModel.Factory(container.categoryRepository),
+                            ),
+                        )
+                    }
+                    entry<AccountsDestination> {
+                        AccountsScreen(
+                            viewModel = viewModel(
+                                factory = AccountsViewModel.Factory(container.accountRepository),
                             ),
                         )
                     }
@@ -268,6 +285,7 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                     factory = TransactionEditorViewModel.Factory(
                         container.transactionRepository,
                         container.categoryRepository,
+                        container.accountRepository,
                         editorEditId,
                     ),
                 )
@@ -287,6 +305,7 @@ private fun NavKey?.toMainTab(): MainTab = when (this) {
     is GoalsDestination -> MainTab.Goals
     is SettingsDestination -> MainTab.Settings
     is UpdateDestination -> MainTab.Settings
+    is AccountsDestination -> MainTab.Settings
     is CategoriesDestination -> when (origin) {
         CategoriesOrigin.Transactions -> MainTab.Transactions
         CategoriesOrigin.Settings -> MainTab.Settings

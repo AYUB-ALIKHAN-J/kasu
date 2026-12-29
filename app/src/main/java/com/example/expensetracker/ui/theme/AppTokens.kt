@@ -13,6 +13,7 @@ object AppSpacing {
 
 object AppDimensions {
     val contentMaxWidth = 640.dp
+    val largeTopBarExpandedHeight = 128.dp
     val bottomBarContentHeight = 88.dp
     val centerActionSize = 56.dp
     val centerActionLift = 14.dp

@@ -33,6 +33,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.expensetracker.R
+import com.example.expensetracker.data.model.Account
+import com.example.expensetracker.data.model.TransactionKind
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -45,6 +47,7 @@ fun TransactionEditorScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.saved) {
         if (state.saved) onDone()
@@ -52,6 +55,7 @@ fun TransactionEditorScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var categoryExpanded by remember { mutableStateOf(false) }
+    var kindExpanded by remember { mutableStateOf(false) }
 
     if (showDatePicker) {
         val pickerState = rememberDatePickerState()
@@ -83,6 +87,33 @@ fun TransactionEditorScreen(
         modifier = modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        ExposedDropdownMenuBox(
+            expanded = kindExpanded,
+            onExpandedChange = { kindExpanded = it },
+        ) {
+            OutlinedTextField(
+                value = stringResource(state.selectedKind.labelResource()),
+                onValueChange = {},
+                readOnly = true,
+                label = { Text(stringResource(R.string.transaction_kind)) },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = kindExpanded) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            )
+            ExposedDropdownMenu(expanded = kindExpanded, onDismissRequest = { kindExpanded = false }) {
+                TransactionKind.entries.forEach { kind ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(kind.labelResource())) },
+                        onClick = {
+                            viewModel.onKindChange(kind)
+                            kindExpanded = false
+                        },
+                    )
+                }
+            }
+        }
+
         OutlinedTextField(
             value = state.amountText,
             onValueChange = viewModel::onAmountChange,
@@ -99,33 +130,54 @@ fun TransactionEditorScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        ExposedDropdownMenuBox(
-            expanded = categoryExpanded,
-            onExpandedChange = { categoryExpanded = it },
-        ) {
-            val selected = categories.find { it.id == state.selectedCategoryId }
-            OutlinedTextField(
-                value = selected?.let { "${it.emoji} ${it.name}" } ?: "",
-                onValueChange = {},
-                readOnly = true,
-                label = { Text(stringResource(R.string.category)) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+        if (state.selectedKind == TransactionKind.TRANSFER) {
+            AccountDropdown(
+                label = stringResource(R.string.transfer_from),
+                accounts = accounts,
+                selectedAccountId = state.selectedAccountId,
+                onAccountSelected = viewModel::onAccountChange,
             )
-            ExposedDropdownMenu(
+            AccountDropdown(
+                label = stringResource(R.string.transfer_to),
+                accounts = accounts.filterNot { it.id == state.selectedAccountId },
+                selectedAccountId = state.transferToAccountId,
+                onAccountSelected = viewModel::onTransferTargetChange,
+            )
+        } else {
+            AccountDropdown(
+                label = stringResource(R.string.transaction_account),
+                accounts = accounts,
+                selectedAccountId = state.selectedAccountId,
+                onAccountSelected = viewModel::onAccountChange,
+            )
+            ExposedDropdownMenuBox(
                 expanded = categoryExpanded,
-                onDismissRequest = { categoryExpanded = false },
+                onExpandedChange = { categoryExpanded = it },
             ) {
-                categories.forEach { cat ->
-                    DropdownMenuItem(
-                        text = { Text("${cat.emoji} ${cat.name}") },
-                        onClick = {
-                            viewModel.onCategoryChange(cat.id)
-                            categoryExpanded = false
-                        },
-                    )
+                val selected = categories.find { it.id == state.selectedCategoryId }
+                OutlinedTextField(
+                    value = selected?.let { "${it.emoji} ${it.name}" } ?: "",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text(stringResource(R.string.category)) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                )
+                ExposedDropdownMenu(
+                    expanded = categoryExpanded,
+                    onDismissRequest = { categoryExpanded = false },
+                ) {
+                    categories.forEach { cat ->
+                        DropdownMenuItem(
+                            text = { Text("${cat.emoji} ${cat.name}") },
+                            onClick = {
+                                viewModel.onCategoryChange(cat.id)
+                                categoryExpanded = false
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -144,6 +196,14 @@ fun TransactionEditorScreen(
 
         Spacer(modifier = Modifier.height(4.dp))
 
+        state.saveError?.let { error ->
+            Text(
+                text = stringResource(error.labelResource()),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
         Button(
             onClick = viewModel::save,
             enabled = !state.isSaving && state.amountText.isNotBlank(),
@@ -152,4 +212,51 @@ fun TransactionEditorScreen(
             Text(stringResource(R.string.save))
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountDropdown(
+    label: String,
+    accounts: List<Account>,
+    selectedAccountId: Long?,
+    onAccountSelected: (Long) -> Unit,
+) {
+    var expanded by remember(label) { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = accounts.firstOrNull { it.id == selectedAccountId }?.name.orEmpty(),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            accounts.forEach { account ->
+                DropdownMenuItem(
+                    text = { Text(account.name) },
+                    onClick = {
+                        onAccountSelected(account.id)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun TransactionKind.labelResource(): Int = when (this) {
+    TransactionKind.EXPENSE -> R.string.transaction_kind_expense
+    TransactionKind.INCOME -> R.string.transaction_kind_income
+    TransactionKind.TRANSFER -> R.string.transaction_kind_transfer
+}
+
+private fun EditorSaveError.labelResource(): Int = when (this) {
+    EditorSaveError.INVALID_AMOUNT -> R.string.transaction_error_amount
+    EditorSaveError.ACCOUNT_REQUIRED -> R.string.transaction_error_account
+    EditorSaveError.INVALID_TRANSFER -> R.string.transaction_error_transfer
+    EditorSaveError.INSUFFICIENT_FUNDS -> R.string.transaction_error_negative_balance
 }
