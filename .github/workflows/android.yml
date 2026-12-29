@@ -15,23 +15,20 @@ jobs:
   test-and-lint:
     name: Test and lint
     runs-on: ubuntu-latest
-
+    env:
+      GRADLE_OPTS: "-Djava.net.preferIPv4Stack=true"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: zulu
           java-version: '21'
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --console=plain --no-scan
-
       - name: Run Android lint
         run: ./gradlew lint --console=plain --no-scan
 
@@ -40,43 +37,35 @@ jobs:
     needs: test-and-lint
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-
+    env:
+      GRADLE_OPTS: "-Djava.net.preferIPv4Stack=true"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: zulu
           java-version: '21'
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           mkdir -p "$RUNNER_TEMP/expense-tracker"
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/expense-tracker/release.jks"
-
-      - name: Set release version
-        run: echo "RELEASE_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/expense-tracker/release.jks"
       - name: Build signed release APK
         env:
-          KEYSTORE_FILE: ${{ runner.temp }}/expense-tracker/release.jks
+          RELEASE_STORE_FILE: ${{ runner.temp }}/expense-tracker/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --console=plain --no-scan
-
       - name: Verify release signature
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -84,3 +73,6 @@ jobs:
           name: ExpenseTracker ${{ github.ref_name }}
           generate_release_notes: true
           files: app/build/outputs/apk/release/app-release.apk
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/expense-tracker"
