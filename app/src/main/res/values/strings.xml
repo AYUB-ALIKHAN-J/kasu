@@ -57,7 +57,8 @@
     <string name="home_insights">Insights</string>
     <string name="home_insight_transactions">Transactions this month</string>
     <string name="home_insight_largest">Largest transaction</string>
-    <string name="home_insight_count">%1$d transactions</string>
+    <string name="transaction_count_singular">transaction</string>
+    <string name="transaction_count_plural">transactions</string>
     <string name="goals_empty_title">No goals yet</string>
     <string name="goals_empty_body">Your savings goals will appear here.</string>
     <string name="categories_action">Open categories</string>

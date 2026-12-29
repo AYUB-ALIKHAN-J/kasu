@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -49,6 +50,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.selection.selectable
@@ -100,8 +103,7 @@ fun AppBottomBar(
                     .height(AppDimensions.bottomBarContentHeight),
             ) {
                 val slotWidth = maxWidth / 5
-                val pillWidth = slotWidth - AppDimensions.navigationPillInset * 2
-                val targetOffset = slotWidth * selectedSlot + AppDimensions.navigationPillInset
+                val targetOffset = slotWidth * selectedSlot
                 val pillOffset by animateDpAsState(
                     targetValue = targetOffset,
                     animationSpec = if (reduceMotion) {
@@ -118,7 +120,7 @@ fun AppBottomBar(
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(pillOffset.roundToPx(), 0) }
-                        .size(width = pillWidth, height = AppDimensions.navigationPillHeight)
+                        .size(width = slotWidth, height = AppDimensions.navigationPillHeight)
                         .align(Alignment.CenterStart)
                         .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                 )
@@ -130,13 +132,13 @@ fun AppBottomBar(
                             selected = item.destination == selectedTab,
                             showUpdateDot = updateAvailable && item.destination == MainTab.Settings,
                             onClick = { onTabSelected(item.destination) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.width(slotWidth),
                         )
                     }
                     CenterAddSlot(
                         reduceMotion = reduceMotion,
                         onClick = onAddClick,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.width(slotWidth),
                     )
                     tabItems.drop(2).forEach { item ->
                         NavigationSlot(
@@ -144,7 +146,7 @@ fun AppBottomBar(
                             selected = item.destination == selectedTab,
                             showUpdateDot = updateAvailable && item.destination == MainTab.Settings,
                             onClick = { onTabSelected(item.destination) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.width(slotWidth),
                         )
                     }
                 }
@@ -193,11 +195,17 @@ private fun NavigationSlot(
         }
         Text(
             text = item.label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = AppDimensions.navigationLabelTextSize,
+            ),
             color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

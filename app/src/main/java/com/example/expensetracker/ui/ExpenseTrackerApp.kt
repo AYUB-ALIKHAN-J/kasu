@@ -10,11 +10,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -138,6 +139,7 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
     ExpenseTrackerTheme(darkTheme = isDarkTheme) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 LargeTopAppBar(
                     title = {
@@ -164,21 +166,10 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                             }
                         }
                     },
-                    actions = {
-                        if (currentDestination is TransactionsDestination) {
-                            IconButton(onClick = {
-                                backStack.add(CategoriesDestination(CategoriesOrigin.Transactions))
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Category,
-                                    contentDescription = stringResource(R.string.tab_categories),
-                                )
-                            }
-                        }
-                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                     ),
+                    windowInsets = WindowInsets.statusBars,
                 )
             },
             bottomBar = {

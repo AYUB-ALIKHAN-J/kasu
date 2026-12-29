@@ -26,6 +26,7 @@ import com.example.expensetracker.data.model.Transaction
 import com.example.expensetracker.ui.components.InsightCard
 import com.example.expensetracker.ui.theme.AppDimensions
 import com.example.expensetracker.ui.theme.AppSpacing
+import com.example.expensetracker.util.formatPluralCount
 import com.example.expensetracker.util.MoneyFormatter
 
 @Composable
@@ -73,7 +74,11 @@ fun HomeScreen(
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
                 InsightCard(
                     title = stringResource(R.string.home_insight_transactions),
-                    value = stringResource(R.string.home_insight_count, state.monthTransactionCount),
+                    value = formatPluralCount(
+                        count = state.monthTransactionCount,
+                        singular = stringResource(R.string.transaction_count_singular),
+                        plural = stringResource(R.string.transaction_count_plural),
+                    ),
                 )
                 InsightCard(
                     title = stringResource(R.string.home_insight_largest),

@@ -1,6 +1,7 @@
 package com.example.expensetracker.ui.theme
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 object AppSpacing {
     val xSmall = 4.dp
@@ -12,11 +13,11 @@ object AppSpacing {
 
 object AppDimensions {
     val contentMaxWidth = 640.dp
-    val bottomBarContentHeight = 72.dp
+    val bottomBarContentHeight = 88.dp
     val centerActionSize = 56.dp
-    val centerActionLift = 10.dp
+    val centerActionLift = 14.dp
     val navigationPillHeight = 48.dp
-    val navigationPillInset = 4.dp
+    val navigationLabelTextSize = 10.sp
     val iconSize = 24.dp
     val updateDotSize = 8.dp
     val cardPadding = 20.dp
