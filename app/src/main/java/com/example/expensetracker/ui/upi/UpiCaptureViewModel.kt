@@ -1,0 +1,343 @@
+package com.example.expensetracker.ui.upi
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.expensetracker.data.db.AppDatabase
+import com.example.expensetracker.data.model.Account
+import com.example.expensetracker.data.model.Category
+import com.example.expensetracker.data.model.Transaction
+import com.example.expensetracker.data.model.TransactionKind
+import com.example.expensetracker.data.repository.AccountRepository
+import com.example.expensetracker.data.repository.CategoryRepository
+import com.example.expensetracker.data.repository.UpiCaptureRepository
+import com.example.expensetracker.data.repository.UpiSaveResult
+import com.example.expensetracker.data.repository.normalizePayeeName
+import com.example.expensetracker.data.upi.ParsedUpiTransaction
+import com.example.expensetracker.data.upi.UpiImageProcessor
+import com.example.expensetracker.data.upi.UpiPaymentStatus
+import com.example.expensetracker.data.upi.UpiSource
+import com.example.expensetracker.data.upi.UpiTextParser
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.math.BigDecimal
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+enum class UpiReviewPhase {
+    IDLE,
+    PROCESSING,
+    REVIEW,
+    SAVED,
+}
+
+enum class UpiReviewNotice {
+    VERIFY_STATUS,
+    COMPLETE_FIELDS,
+    INSUFFICIENT_FUNDS,
+    ALREADY_ADDED,
+    IMAGE_READ_FAILED,
+    SAVE_FAILED,
+}
+
+data class UpiReviewUiState(
+    val phase: UpiReviewPhase = UpiReviewPhase.IDLE,
+    val paymentStatus: UpiPaymentStatus = UpiPaymentStatus.UNKNOWN,
+    val source: UpiSource = UpiSource.OTHER_UPI,
+    val amountText: String = "",
+    val payee: String = "",
+    val note: String = "",
+    val dateText: String = "",
+    val timeText: String = "",
+    val kind: TransactionKind? = null,
+    val canEditKind: Boolean = true,
+    val accountLastFourDigits: String? = null,
+    val upiReference: String = "",
+    val selectedAccountId: Long? = null,
+    val selectedCategoryId: Long? = null,
+    val accounts: List<Account> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val screenshotThumbnail: Bitmap? = null,
+    val alreadyAdded: Boolean = false,
+    val notice: UpiReviewNotice? = null,
+    val isSaving: Boolean = false,
+)
+
+class UpiCaptureViewModel(
+    context: Context,
+    private val categoryRepository: CategoryRepository,
+    private val accountRepository: AccountRepository,
+    private val captureRepository: UpiCaptureRepository,
+    ioDispatcher: CoroutineDispatcher,
+) : ViewModel() {
+
+    private val imageProcessor = UpiImageProcessor(context.applicationContext, ioDispatcher)
+    private val _uiState = MutableStateFlow(UpiReviewUiState())
+    val uiState: StateFlow<UpiReviewUiState> = _uiState.asStateFlow()
+
+    private var activeShareId: Long? = null
+    private var activeImageFile: File? = null
+    private var processingJob: Job? = null
+
+    fun onShareReceived(share: IncomingUpiShare) {
+        if (activeShareId == share.id) return
+        val previousProcessing = processingJob
+        previousProcessing?.cancel()
+        activeShareId = share.id
+        deleteActiveImage()
+        _uiState.value = UpiReviewUiState(phase = UpiReviewPhase.PROCESSING)
+
+        processingJob = viewModelScope.launch {
+            var importedFile: File? = null
+            try {
+                previousProcessing?.join()
+                if (activeShareId != share.id) return@launch
+                imageProcessor.cleanupPrivateCopies()
+                val parsed: ParsedUpiTransaction
+                val thumbnail: Bitmap?
+                if (share.imageUri != null) {
+                    importedFile = imageProcessor.copyToPrivateStorage(share.imageUri)
+                    activeImageFile = importedFile
+                    thumbnail = imageProcessor.thumbnail(importedFile)
+                    val recognizedText = imageProcessor.recognize(importedFile)
+                    parsed = UpiTextParser.parse(recognizedText)
+                } else {
+                    parsed = UpiTextParser.parse(share.text.orEmpty())
+                    thumbnail = null
+                }
+                populateReview(share.id, parsed, thumbnail)
+            } catch (error: CancellationException) {
+                importedFile?.delete()
+                if (activeImageFile == importedFile) activeImageFile = null
+                throw error
+            } catch (_: Exception) {
+                if (activeShareId != share.id) return@launch
+                val thumbnail = importedFile?.let { file ->
+                    runCatching { imageProcessor.thumbnail(file) }.getOrNull()
+                }
+                _uiState.value = UpiReviewUiState(
+                    phase = UpiReviewPhase.REVIEW,
+                    screenshotThumbnail = thumbnail,
+                    accounts = accountRepository.accounts.first(),
+                    categories = categoryRepository.categories.first(),
+                    notice = UpiReviewNotice.IMAGE_READ_FAILED,
+                )
+            }
+        }
+    }
+
+    private suspend fun populateReview(shareId: Long, parsed: ParsedUpiTransaction, thumbnail: Bitmap?) {
+        val accounts = accountRepository.accounts.first()
+        val categories = categoryRepository.categories.first()
+        val normalizedPayee = parsed.payee?.let(::normalizePayeeName).orEmpty()
+        val rememberedCategoryId = parsed.payee?.let { payee -> captureRepository.rememberedCategoryId(payee) }
+        val fallbackCategoryId: Long = when {
+            normalizedPayee.contains("cinema") || normalizedPayee.contains("movie") ->
+                categories.firstOrNull { it.name.equals("Entertainment", ignoreCase = true) }?.id
+            else -> null
+        } ?: AppDatabase.OTHER_CATEGORY_ID
+        val categoryId = rememberedCategoryId
+            ?.takeIf { id -> categories.any { it.id == id } }
+            ?: fallbackCategoryId.takeIf { id -> categories.any { it.id == id } }
+        val accountId = parsed.accountLastFourDigits?.let { digits ->
+            accounts.firstOrNull { it.lastFourDigits == digits }?.id
+        }
+        val duplicate = captureRepository.isAlreadyAdded(parsed.reference)
+        if (activeShareId != shareId) return
+        val notice = when {
+            duplicate -> UpiReviewNotice.ALREADY_ADDED
+            parsed.status != UpiPaymentStatus.SUCCESS -> UpiReviewNotice.VERIFY_STATUS
+            else -> null
+        }
+        _uiState.value = UpiReviewUiState(
+            phase = UpiReviewPhase.REVIEW,
+            paymentStatus = parsed.status,
+            source = parsed.source,
+            amountText = parsed.amountPaise?.let(::formatPaise).orEmpty(),
+            payee = parsed.payee.orEmpty(),
+            note = parsed.note.orEmpty(),
+            dateText = parsed.timestampMillis?.let(::formatDate).orEmpty(),
+            timeText = parsed.timestampMillis?.let(::formatTime).orEmpty(),
+            kind = parsed.kind,
+            canEditKind = parsed.kind == null,
+            accountLastFourDigits = parsed.accountLastFourDigits,
+            upiReference = parsed.reference.orEmpty(),
+            selectedAccountId = accountId,
+            selectedCategoryId = categoryId,
+            accounts = accounts,
+            categories = categories,
+            screenshotThumbnail = thumbnail,
+            alreadyAdded = duplicate,
+            notice = notice,
+        )
+    }
+
+    fun onAmountChange(value: String) = _uiState.update { it.copy(amountText = value.take(32), notice = null) }
+    fun onPayeeChange(value: String) = _uiState.update { it.copy(payee = value.take(120), notice = null) }
+    fun onNoteChange(value: String) = _uiState.update { it.copy(note = value.take(500)) }
+    fun onDateChange(value: String) = _uiState.update { it.copy(dateText = value.take(10), notice = null) }
+    fun onTimeChange(value: String) = _uiState.update { it.copy(timeText = value.take(5), notice = null) }
+    fun onReferenceChange(value: String) {
+        val normalizedReference = value.filter(Char::isDigit).take(64)
+        _uiState.update { it.copy(upiReference = normalizedReference, alreadyAdded = false, notice = null) }
+        viewModelScope.launch {
+            val alreadyAdded = captureRepository.isAlreadyAdded(normalizedReference)
+            _uiState.update { current ->
+                if (current.upiReference == normalizedReference) {
+                    current.copy(alreadyAdded = alreadyAdded, notice = if (alreadyAdded) UpiReviewNotice.ALREADY_ADDED else null)
+                } else {
+                    current
+                }
+            }
+        }
+    }
+    fun onKindChange(value: TransactionKind) {
+        if (_uiState.value.canEditKind && (value == TransactionKind.EXPENSE || value == TransactionKind.INCOME)) {
+            _uiState.update { it.copy(kind = value, notice = null) }
+        }
+    }
+    fun onAccountChange(value: Long) = _uiState.update { it.copy(selectedAccountId = value, notice = null) }
+    fun onCategoryChange(value: Long) = _uiState.update { it.copy(selectedCategoryId = value) }
+
+    fun save() {
+        val current = _uiState.value
+        if (current.phase != UpiReviewPhase.REVIEW || current.paymentStatus != UpiPaymentStatus.SUCCESS ||
+            current.alreadyAdded || current.isSaving
+        ) {
+            return
+        }
+        val amountPaise = parsePaise(current.amountText)
+        val timestamp = parseTimestamp(current.dateText, current.timeText)
+        val account = current.accounts.firstOrNull { it.id == current.selectedAccountId }
+        val category = current.categories.firstOrNull { it.id == current.selectedCategoryId }
+        val kind = current.kind
+        if (amountPaise == null || timestamp == null || account == null || category == null ||
+            kind == null || current.payee.isBlank()
+        ) {
+            _uiState.update { it.copy(notice = UpiReviewNotice.COMPLETE_FIELDS) }
+            return
+        }
+
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = timestamp }
+        val transaction = Transaction(
+            amountCents = amountPaise,
+            note = current.note.trim(),
+            categoryId = category.id,
+            accountId = account.id,
+            kind = kind,
+            transferToAccountId = null,
+            upiReference = current.upiReference.trim().takeIf(String::isNotEmpty),
+            source = current.source,
+            payee = current.payee.trim(),
+            categoryName = category.name,
+            categoryEmoji = category.emoji,
+            utcDay = utc.get(Calendar.DAY_OF_YEAR),
+            utcMonth = utc.get(Calendar.MONTH) + 1,
+            utcYear = utc.get(Calendar.YEAR),
+            localTimestampMs = timestamp,
+        )
+
+        _uiState.update { it.copy(isSaving = true, notice = null) }
+        viewModelScope.launch {
+            try {
+                if (!accountRepository.canSave(transaction)) {
+                    _uiState.update { it.copy(isSaving = false, notice = UpiReviewNotice.INSUFFICIENT_FUNDS) }
+                    return@launch
+                }
+                when (captureRepository.save(transaction)) {
+                    is UpiSaveResult.Saved -> {
+                        deleteActiveImage()
+                        _uiState.update { it.copy(phase = UpiReviewPhase.SAVED, isSaving = false) }
+                    }
+                    UpiSaveResult.AlreadyAdded -> {
+                        _uiState.update {
+                            it.copy(isSaving = false, alreadyAdded = true, notice = UpiReviewNotice.ALREADY_ADDED)
+                        }
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isSaving = false, notice = UpiReviewNotice.SAVE_FAILED) }
+            }
+        }
+    }
+
+    fun cancelReview() {
+        processingJob?.cancel()
+        processingJob = null
+        activeShareId = null
+        deleteActiveImage()
+        _uiState.value = UpiReviewUiState()
+    }
+
+    override fun onCleared() {
+        processingJob?.cancel()
+        deleteActiveImage()
+        super.onCleared()
+    }
+
+    private fun deleteActiveImage() {
+        activeImageFile?.delete()
+        activeImageFile = null
+    }
+
+    private fun parsePaise(value: String): Long? = try {
+        BigDecimal(value.trim())
+            .movePointRight(2)
+            .toBigIntegerExact()
+            .longValueExact()
+            .takeIf { it > 0L }
+    } catch (_: NumberFormatException) {
+        null
+    } catch (_: ArithmeticException) {
+        null
+    }
+
+    private fun parseTimestamp(date: String, time: String): Long? {
+        val parser = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).apply { isLenient = false }
+        val position = ParsePosition(0)
+        val parsed: Date = parser.parse("${date.trim()} ${time.trim()}", position) ?: return null
+        return parsed.time.takeIf { position.index == "${date.trim()} ${time.trim()}".length }
+    }
+
+    private fun formatDate(timestamp: Long): String =
+        SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(timestamp))
+
+    private fun formatTime(timestamp: Long): String =
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+    private fun formatPaise(amount: Long): String = BigDecimal.valueOf(amount, 2).toPlainString()
+
+    class Factory(
+        private val context: Context,
+        private val categoryRepository: CategoryRepository,
+        private val accountRepository: AccountRepository,
+        private val captureRepository: UpiCaptureRepository,
+        private val ioDispatcher: CoroutineDispatcher,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            UpiCaptureViewModel(
+                context,
+                categoryRepository,
+                accountRepository,
+                captureRepository,
+                ioDispatcher,
+            ) as T
+    }
+}

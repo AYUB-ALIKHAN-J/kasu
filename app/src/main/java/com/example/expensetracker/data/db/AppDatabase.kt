@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [CategoryEntity::class, AccountEntity::class, TransactionEntity::class],
-    version = 2,
+    entities = [CategoryEntity::class, AccountEntity::class, TransactionEntity::class, PayeeCategoryEntity::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -17,6 +17,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun accountDao(): AccountDao
     abstract fun transactionDao(): TransactionDao
+    abstract fun payeeCategoryDao(): PayeeCategoryDao
 
     companion object {
         const val OTHER_CATEGORY_ID = 1L
@@ -84,6 +85,31 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `upi_reference` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `source` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `payee` TEXT DEFAULT NULL")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_transactions_upi_reference` " +
+                        "ON `transactions` (`upi_reference`)"
+                )
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `payee_category` (
+                        `normalized_payee_name` TEXT NOT NULL,
+                        `category_id` INTEGER NOT NULL,
+                        `updated_at_millis` INTEGER NOT NULL,
+                        PRIMARY KEY(`normalized_payee_name`),
+                        FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )""".trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_payee_category_category_id` " +
+                        "ON `payee_category` (`category_id`)"
+                )
+            }
+        }
+
         @Volatile private var INSTANCE: AppDatabase? = null
 
         fun getInstance(context: Context): AppDatabase =
@@ -108,7 +134,7 @@ abstract class AppDatabase : RoomDatabase() {
                             )
                         }
                     })
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

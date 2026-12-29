@@ -81,7 +81,9 @@ private fun TransactionRow(
         title = transaction.categoryName,
         subtitle = listOfNotNull(
             stringResource(transaction.kind.labelResource()),
+            transaction.payee?.takeIf(String::isNotBlank),
             transaction.note.takeIf(String::isNotBlank),
+            stringResource(R.string.upi_source_badge).takeIf { transaction.source != null },
         ).joinToString(" · "),
         leadingContent = {
             Text(text = transaction.categoryEmoji, style = MaterialTheme.typography.titleLarge)

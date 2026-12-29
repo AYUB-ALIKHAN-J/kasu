@@ -5,6 +5,7 @@ import com.example.expensetracker.data.db.TransactionEntity
 import com.example.expensetracker.data.db.TransactionWithCategory
 import com.example.expensetracker.data.model.Transaction
 import com.example.expensetracker.data.model.TransactionKind
+import com.example.expensetracker.data.upi.UpiSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -30,6 +31,9 @@ open class TransactionRepository(private val dao: TransactionDao?) {
             accountId = transaction.accountId,
             kind = transaction.kind.name,
             transferToAccountId = transaction.transferToAccountId,
+            upiReference = transaction.upiReference,
+            source = transaction.source?.name,
+            payee = transaction.payee,
             utcDay = transaction.utcDay,
             utcMonth = transaction.utcMonth,
             utcYear = transaction.utcYear,
@@ -50,6 +54,9 @@ open class TransactionRepository(private val dao: TransactionDao?) {
         accountId = accountId,
         kind = runCatching { TransactionKind.valueOf(kind) }.getOrDefault(TransactionKind.EXPENSE),
         transferToAccountId = transferToAccountId,
+        upiReference = upiReference,
+        source = source?.let { runCatching { UpiSource.valueOf(it) }.getOrNull() },
+        payee = payee,
         categoryName = categoryName,
         categoryEmoji = categoryEmoji,
         utcDay = utcDay,

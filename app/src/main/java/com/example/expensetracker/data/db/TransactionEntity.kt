@@ -30,7 +30,12 @@ import com.example.expensetracker.data.db.AppDatabase.Companion.DEFAULT_CASH_ACC
             onDelete = ForeignKey.RESTRICT,
         ),
     ],
-    indices = [Index("category_id"), Index("account_id"), Index("transfer_to_account_id")],
+    indices = [
+        Index("category_id"),
+        Index("account_id"),
+        Index("transfer_to_account_id"),
+        Index(value = ["upi_reference"], unique = true),
+    ],
 )
 data class TransactionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -41,6 +46,9 @@ data class TransactionEntity(
     @ColumnInfo(name = "account_id") val accountId: Long = DEFAULT_CASH_ACCOUNT_ID,
     @ColumnInfo(name = "kind", defaultValue = "EXPENSE") val kind: String = "EXPENSE",
     @ColumnInfo(name = "transfer_to_account_id") val transferToAccountId: Long? = null,
+    @ColumnInfo(name = "upi_reference", defaultValue = "NULL") val upiReference: String? = null,
+    @ColumnInfo(name = "source", defaultValue = "NULL") val source: String? = null,
+    @ColumnInfo(name = "payee", defaultValue = "NULL") val payee: String? = null,
     @ColumnInfo(name = "utc_day") val utcDay: Int,
     @ColumnInfo(name = "utc_month") val utcMonth: Int,
     @ColumnInfo(name = "utc_year") val utcYear: Int,

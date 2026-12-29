@@ -8,6 +8,7 @@ import com.example.expensetracker.data.model.Account
 import com.example.expensetracker.data.model.Category
 import com.example.expensetracker.data.model.Transaction
 import com.example.expensetracker.data.model.TransactionKind
+import com.example.expensetracker.data.upi.UpiSource
 import com.example.expensetracker.data.repository.AccountRepository
 import com.example.expensetracker.data.repository.CategoryRepository
 import com.example.expensetracker.data.repository.TransactionRepository
@@ -32,6 +33,9 @@ data class EditorUiState(
     val selectedKind: TransactionKind = TransactionKind.EXPENSE,
     val selectedAccountId: Long = AppDatabase.DEFAULT_CASH_ACCOUNT_ID,
     val transferToAccountId: Long? = null,
+    val upiReference: String? = null,
+    val source: UpiSource? = null,
+    val payee: String? = null,
     val utcDay: Int = 0,
     val utcMonth: Int = 1,
     val utcYear: Int = 2024,
@@ -89,6 +93,9 @@ class TransactionEditorViewModel(
                             selectedKind = tx.kind,
                             selectedAccountId = tx.accountId,
                             transferToAccountId = tx.transferToAccountId,
+                            upiReference = tx.upiReference,
+                            source = tx.source,
+                            payee = tx.payee,
                             utcDay = tx.utcDay,
                             utcMonth = tx.utcMonth,
                             utcYear = tx.utcYear,
@@ -166,6 +173,9 @@ class TransactionEditorViewModel(
                         accountId = s.selectedAccountId,
                         kind = s.selectedKind,
                         transferToAccountId = if (s.selectedKind == TransactionKind.TRANSFER) s.transferToAccountId else null,
+                        upiReference = s.upiReference,
+                        source = s.source,
+                        payee = s.payee,
                         categoryName = "",
                         categoryEmoji = "",
                         utcDay = s.utcDay,

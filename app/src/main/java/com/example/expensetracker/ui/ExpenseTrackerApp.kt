@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -70,6 +71,7 @@ import com.example.expensetracker.ui.navigation.UpdateDestination
 import com.example.expensetracker.ui.navigation.rememberReduceMotionPreference
 import com.example.expensetracker.ui.settings.SettingsScreen
 import com.example.expensetracker.ui.theme.ExpenseTrackerTheme
+import com.example.expensetracker.ui.theme.AppSpacing
 import com.example.expensetracker.ui.transactions.TransactionEditorScreen
 import com.example.expensetracker.ui.transactions.TransactionEditorViewModel
 import com.example.expensetracker.ui.transactions.TransactionsScreen
@@ -77,13 +79,23 @@ import com.example.expensetracker.ui.transactions.TransactionsViewModel
 import com.example.expensetracker.ui.updates.UpdateDetailsScreen
 import com.example.expensetracker.ui.updates.UpdateInstaller
 import com.example.expensetracker.ui.updates.UpdateViewModel
+import com.example.expensetracker.ui.upi.IncomingUpiShare
+import com.example.expensetracker.ui.upi.UpiCaptureViewModel
+import com.example.expensetracker.ui.upi.UpiReviewPhase
+import com.example.expensetracker.ui.upi.UpiReviewSheet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.IOException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExpenseTrackerApp(window: Window, container: AppContainer) {
+fun ExpenseTrackerApp(
+    window: Window,
+    container: AppContainer,
+    incomingShare: StateFlow<IncomingUpiShare?>,
+    onShareHandled: (Long) -> Unit,
+) {
     val themeFlow = container.themePreference.isDarkTheme
     val isDarkTheme by themeFlow.collectAsStateWithLifecycle(initialValue = true)
     val scope = rememberCoroutineScope()
@@ -94,6 +106,16 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
     val updateViewModel: UpdateViewModel = viewModel(
         factory = UpdateViewModel.Factory(container.updateRepository),
     )
+    val upiCaptureViewModel: UpiCaptureViewModel = viewModel(
+        factory = UpiCaptureViewModel.Factory(
+            context = context,
+            categoryRepository = container.categoryRepository,
+            accountRepository = container.accountRepository,
+            captureRepository = container.upiCaptureRepository,
+            ioDispatcher = container.ioDispatcher,
+        ),
+    )
+    val sharedIntent by incomingShare.collectAsStateWithLifecycle()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
     val updateInstaller = remember(context) { UpdateInstaller(context) }
     val installSettingsLauncher = rememberLauncherForActivityResult(
@@ -114,6 +136,16 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
     var editorEditId by rememberSaveable { mutableLongStateOf(-1L) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
     var editorSessionKey by rememberSaveable { mutableIntStateOf(0) }
+    val upiSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showUpiReview by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(sharedIntent?.id) {
+        sharedIntent?.let { share ->
+            showUpiReview = true
+            upiCaptureViewModel.onShareReceived(share)
+            onShareHandled(share.id)
+        }
+    }
 
     fun openEditor(transactionId: Long = 0L) {
         editorEditId = transactionId
@@ -310,6 +342,41 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                         scope.launch { sheetState.hide() }.invokeOnCompletion { showEditor = false }
                     },
                 )
+            }
+        }
+
+        if (showUpiReview) {
+            ModalBottomSheet(
+                onDismissRequest = {
+                    upiCaptureViewModel.cancelReview()
+                    showUpiReview = false
+                },
+                sheetState = upiSheetState,
+                dragHandle = { BottomSheetDefaults.DragHandle() },
+            ) {
+                val state by upiCaptureViewModel.uiState.collectAsStateWithLifecycle()
+                if (state.phase == UpiReviewPhase.PROCESSING) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(AppSpacing.large),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(AppSpacing.medium),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator()
+                        androidx.compose.material3.Text(stringResource(R.string.upi_processing))
+                    }
+                } else {
+                    UpiReviewSheet(
+                        viewModel = upiCaptureViewModel,
+                        onCancel = {
+                            upiCaptureViewModel.cancelReview()
+                            scope.launch { upiSheetState.hide() }.invokeOnCompletion { showUpiReview = false }
+                        },
+                        onSaved = {
+                            scope.launch { upiSheetState.hide() }.invokeOnCompletion { showUpiReview = false }
+                        },
+                    )
+                }
             }
         }
     }

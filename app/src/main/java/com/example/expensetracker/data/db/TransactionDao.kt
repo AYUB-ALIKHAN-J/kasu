@@ -15,6 +15,9 @@ data class TransactionWithCategory(
     val accountId: Long,
     val kind: String,
     val transferToAccountId: Long?,
+    val upiReference: String?,
+    val source: String?,
+    val payee: String?,
     val categoryName: String,
     val categoryEmoji: String,
     val utcDay: Int,
@@ -31,6 +34,7 @@ interface TransactionDao {
                t.category_id AS categoryId,
              t.account_id AS accountId, t.kind AS kind,
              t.transfer_to_account_id AS transferToAccountId,
+               t.upi_reference AS upiReference, t.source AS source, t.payee AS payee,
                c.name AS categoryName, c.emoji AS categoryEmoji,
                t.utc_day AS utcDay, t.utc_month AS utcMonth, t.utc_year AS utcYear,
                t.local_timestamp_ms AS localTimestampMs
@@ -47,6 +51,7 @@ interface TransactionDao {
                t.category_id AS categoryId,
              t.account_id AS accountId, t.kind AS kind,
              t.transfer_to_account_id AS transferToAccountId,
+               t.upi_reference AS upiReference, t.source AS source, t.payee AS payee,
                c.name AS categoryName, c.emoji AS categoryEmoji,
                t.utc_day AS utcDay, t.utc_month AS utcMonth, t.utc_year AS utcYear,
                t.local_timestamp_ms AS localTimestampMs
@@ -59,6 +64,12 @@ interface TransactionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(transaction: TransactionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertFromUpi(transaction: TransactionEntity): Long
+
+    @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE upi_reference = :reference)")
+    suspend fun hasUpiReference(reference: String): Boolean
 
     @Update
     suspend fun update(transaction: TransactionEntity)
