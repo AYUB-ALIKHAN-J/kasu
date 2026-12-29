@@ -1,24 +1,48 @@
 package com.example.expensetracker.util
 
-import java.util.Currency
-import java.util.Locale
+import java.math.BigInteger
 
 object MoneyFormatter {
 
-    fun format(cents: Long, locale: Locale = Locale.getDefault()): String {
-        val currency = Currency.getInstance(locale)
-        val symbol = currency.symbol
-        val negative = cents < 0
-        val abs = Math.abs(cents)
-        val whole = abs / 100
-        val fraction = abs % 100
-        val formatted = "$symbol$whole.${fraction.toString().padStart(2, '0')}"
-        return if (negative) "-$formatted" else formatted
+    private const val RUPEE_SYMBOL = "₹"
+    private val PAISE_PER_RUPEE = BigInteger.valueOf(100)
+
+    /** Formats a whole-paise amount as Indian-grouped rupees. */
+    fun format(paise: Long): String {
+        val amount = BigInteger.valueOf(paise)
+        val sign = if (amount.signum() < 0) "-" else ""
+        return "$sign$RUPEE_SYMBOL${formatMagnitude(amount.abs())}"
     }
 
-    /** Returns the absolute value formatted, prefixed with a sign character. */
-    fun formatSigned(cents: Long, locale: Locale = Locale.getDefault()): String {
-        val sign = if (cents >= 0) "+" else "-"
-        return "$sign${format(Math.abs(cents), locale)}"
+    /** Returns the amount with an explicit positive or negative sign. */
+    fun formatSigned(paise: Long): String {
+        val amount = BigInteger.valueOf(paise)
+        val sign = if (amount.signum() < 0) "-" else "+"
+        return "$sign$RUPEE_SYMBOL${formatMagnitude(amount.abs())}"
+    }
+
+    private fun formatMagnitude(amount: BigInteger): String {
+        if (amount.signum() == 0) return "0"
+
+        val (wholeRupees, paise) = amount.divideAndRemainder(PAISE_PER_RUPEE)
+        val wholeText = wholeRupees.toString()
+        val groupedWhole = buildString {
+            if (wholeText.length <= 3) {
+                append(wholeText)
+                return@buildString
+            }
+            val remainderAfterLastGroup = (wholeText.length - 3) % 2
+            val firstGroupEnd = if (remainderAfterLastGroup == 0) 2 else 1
+            append(wholeText, 0, firstGroupEnd)
+            var index = firstGroupEnd
+            while (wholeText.length - index > 3) {
+                append(',')
+                append(wholeText, index, index + 2)
+                index += 2
+            }
+            append(',')
+            append(wholeText, index, wholeText.length)
+        }
+        return "$groupedWhole.${paise.toString().padStart(2, '0')}"
     }
 }

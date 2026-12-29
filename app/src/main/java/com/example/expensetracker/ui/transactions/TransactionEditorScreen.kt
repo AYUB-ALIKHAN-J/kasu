@@ -87,6 +87,7 @@ fun TransactionEditorScreen(
             value = state.amountText,
             onValueChange = viewModel::onAmountChange,
             label = { Text(stringResource(R.string.amount)) },
+            prefix = { Text(stringResource(R.string.currency_rupee_symbol)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth(),
         )

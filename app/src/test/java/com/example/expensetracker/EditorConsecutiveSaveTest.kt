@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -62,6 +63,16 @@ class EditorConsecutiveSaveTest {
         vm.save()
         dispatcher.scheduler.advanceUntilIdle()
         assertTrue(vm.state.first().saved)
+    }
+
+    @Test
+    fun `save converts decimal rupees to exact whole paise`() = runTest {
+        val vm = TransactionEditorViewModel(fakeTransactionRepo, fakeCategoryRepo)
+        vm.onAmountChange("0.29")
+        vm.save()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(29L, savedTransactions.single().amountCents)
     }
 
     @Test

@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -58,7 +60,7 @@ class TransactionEditorViewModel(
                 transactionRepo.getById(editId)?.let { tx ->
                     _state.update { _ ->
                         EditorUiState(
-                            amountText = (tx.amountCents / 100.0).toString(),
+                            amountText = BigDecimal.valueOf(tx.amountCents, 2).toPlainString(),
                             note = tx.note,
                             selectedCategoryId = tx.categoryId,
                             utcDay = tx.utcDay,
@@ -79,7 +81,7 @@ class TransactionEditorViewModel(
 
     fun save() {
         val s = _state.value
-        val cents = s.amountText.toDoubleOrNull()?.let { (it * 100).toLong() } ?: return
+        val cents = parsePaise(s.amountText) ?: return
         _state.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             try {
@@ -103,6 +105,17 @@ class TransactionEditorViewModel(
                 _state.update { it.copy(isSaving = false) }
             }
         }
+    }
+
+    private fun parsePaise(value: String): Long? = try {
+        BigDecimal(value)
+            .movePointRight(2)
+            .setScale(0, RoundingMode.DOWN)
+            .longValueExact()
+    } catch (_: NumberFormatException) {
+        null
+    } catch (_: ArithmeticException) {
+        null
     }
 
     class Factory(

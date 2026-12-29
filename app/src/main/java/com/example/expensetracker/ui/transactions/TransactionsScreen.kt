@@ -1,25 +1,23 @@
 package com.example.expensetracker.ui.transactions
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,16 +27,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.expensetracker.R
 import com.example.expensetracker.data.model.Transaction
+import com.example.expensetracker.ui.theme.AppSpacing
 import com.example.expensetracker.util.MoneyFormatter
 
 @Composable
 fun TransactionsScreen(
     viewModel: TransactionsViewModel,
-    onAddTransaction: () -> Unit,
     onEditTransaction: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -56,8 +53,8 @@ fun TransactionsScreen(
             )
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
             ) {
                 state.groups.forEach { group ->
                     item(key = "header-${group.label}") {
@@ -65,7 +62,7 @@ fun TransactionsScreen(
                             text = group.label,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = 4.dp),
+                            modifier = Modifier.padding(vertical = AppSpacing.xSmall),
                         )
                     }
                     items(group.items, key = { it.id }) { tx ->
@@ -79,17 +76,6 @@ fun TransactionsScreen(
             }
         }
 
-        FloatingActionButton(
-            onClick = onAddTransaction,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Add,
-                contentDescription = stringResource(R.string.add_transaction),
-            )
-        }
     }
 }
 
@@ -108,11 +94,11 @@ private fun TransactionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(text = transaction.categoryEmoji, style = MaterialTheme.typography.titleLarge)
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(AppSpacing.medium))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = transaction.categoryName,

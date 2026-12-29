@@ -9,10 +9,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import java.math.BigInteger
 import java.util.Calendar
 
 data class HomeUiState(
     val monthTotalCents: Long = 0L,
+    val monthTransactionCount: Int = 0,
+    val largestTransactionCents: Long? = null,
     val recentTransactions: List<Transaction> = emptyList(),
     val isLoading: Boolean = true,
 )
@@ -27,8 +30,13 @@ class HomeViewModel(repo: TransactionRepository) : ViewModel() {
         repo.monthTotal(year, month),
         repo.transactions,
     ) { total, txns ->
+        val monthTransactions = txns.filter { it.utcYear == year && it.utcMonth == month }
         HomeUiState(
             monthTotalCents = total,
+            monthTransactionCount = monthTransactions.size,
+            largestTransactionCents = monthTransactions
+                .maxByOrNull { BigInteger.valueOf(it.amountCents).abs() }
+                ?.amountCents,
             recentTransactions = txns.take(5),
             isLoading = false,
         )

@@ -1,0 +1,131 @@
+package com.example.expensetracker.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.example.expensetracker.R
+import com.example.expensetracker.ui.components.GroupedSettingsRow
+import com.example.expensetracker.ui.components.GroupedSettingsSection
+import com.example.expensetracker.ui.components.UpdateDot
+import com.example.expensetracker.ui.theme.AppSpacing
+import com.example.expensetracker.ui.updates.CheckNowMessage
+import com.example.expensetracker.ui.updates.UpdateUiState
+
+@Composable
+fun SettingsScreen(
+    isDarkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
+    onCategoriesClick: () -> Unit,
+    updateState: UpdateUiState,
+    onCheckNow: () -> Unit,
+    onUpdateClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val darkAppearanceLabel = stringResource(R.string.settings_dark_appearance)
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = AppSpacing.medium,
+            vertical = AppSpacing.large,
+        ),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.large),
+    ) {
+        item(key = "appearance-section") {
+            GroupedSettingsSection(title = stringResource(R.string.settings_appearance)) {
+                GroupedSettingsRow(
+                    title = stringResource(R.string.settings_dark_appearance),
+                    leadingIcon = Icons.Outlined.DarkMode,
+                    trailingContent = {
+                        Switch(
+                            checked = isDarkTheme,
+                            onCheckedChange = onDarkThemeChange,
+                            modifier = Modifier.semantics {
+                                contentDescription = darkAppearanceLabel
+                            },
+                        )
+                    },
+                )
+            }
+        }
+        item(key = "manage-section") {
+            GroupedSettingsSection(title = stringResource(R.string.settings_manage)) {
+                GroupedSettingsRow(
+                    title = stringResource(R.string.tab_categories),
+                    onClick = onCategoriesClick,
+                    trailingContent = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = AppSpacing.small),
+                        )
+                    },
+                )
+            }
+        }
+        item(key = "updates-section") {
+            GroupedSettingsSection(title = stringResource(R.string.settings_updates)) {
+                GroupedSettingsRow(
+                    title = stringResource(R.string.settings_app_version),
+                    subtitle = updateState.currentVersion,
+                    onClick = if (updateState.updateAvailable) onUpdateClick else null,
+                    trailingContent = {
+                        if (updateState.showUpdateDot) {
+                            UpdateDot(
+                                contentDescription = stringResource(R.string.update_version_badge_description),
+                            )
+                        }
+                    },
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
+                ) {
+                    Button(
+                        onClick = onCheckNow,
+                        enabled = !updateState.isChecking,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (updateState.isChecking) {
+                            CircularProgressIndicator()
+                        } else {
+                            Text(stringResource(R.string.update_check_now))
+                        }
+                    }
+                    when (updateState.checkNowMessage) {
+                        CheckNowMessage.UP_TO_DATE -> Text(
+                            text = stringResource(R.string.update_up_to_date),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        CheckNowMessage.UPDATE_AVAILABLE -> Text(
+                            text = stringResource(R.string.update_available),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        null -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
