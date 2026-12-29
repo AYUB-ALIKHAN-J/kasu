@@ -1,0 +1,64 @@
+package com.example.expensetracker.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+data class TransactionWithCategory(
+    val id: Long,
+    val amountCents: Long,
+    val note: String,
+    val categoryId: Long,
+    val categoryName: String,
+    val categoryEmoji: String,
+    val utcDay: Int,
+    val utcMonth: Int,
+    val utcYear: Int,
+    val localTimestampMs: Long,
+)
+
+@Dao
+interface TransactionDao {
+    @Query(
+        """
+        SELECT t.id, t.amount_cents AS amountCents, t.note,
+               t.category_id AS categoryId,
+               c.name AS categoryName, c.emoji AS categoryEmoji,
+               t.utc_day AS utcDay, t.utc_month AS utcMonth, t.utc_year AS utcYear,
+               t.local_timestamp_ms AS localTimestampMs
+        FROM transactions t
+        INNER JOIN categories c ON c.id = t.category_id
+        ORDER BY t.local_timestamp_ms DESC
+        """
+    )
+    fun observeAll(): Flow<List<TransactionWithCategory>>
+
+    @Query(
+        """
+        SELECT t.id, t.amount_cents AS amountCents, t.note,
+               t.category_id AS categoryId,
+               c.name AS categoryName, c.emoji AS categoryEmoji,
+               t.utc_day AS utcDay, t.utc_month AS utcMonth, t.utc_year AS utcYear,
+               t.local_timestamp_ms AS localTimestampMs
+        FROM transactions t
+        INNER JOIN categories c ON c.id = t.category_id
+        WHERE t.id = :id
+        """
+    )
+    suspend fun getById(id: Long): TransactionWithCategory?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(transaction: TransactionEntity): Long
+
+    @Update
+    suspend fun update(transaction: TransactionEntity)
+
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("SELECT SUM(amount_cents) FROM transactions WHERE utc_year = :year AND utc_month = :month")
+    fun observeMonthTotal(year: Int, month: Int): Flow<Long?>
+}

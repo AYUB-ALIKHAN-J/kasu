@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+**/build/
+gradle/wrapper/dists/
+
+# Local Android SDK location
+local.properties
+.venv/
+
+# IDE files
+.idea/
+*.iml
+gradle/distributions/
+
+# Agent / tooling directories (not app code)
+.agents/
+.continue/
+graphify-out/
+.github/skills/
+.vscode/
+AGENTS.md
+skills-lock.json
+
+# Heap dumps
+*.hprof
+
+# Keystore — never commit
+*.jks
+*.keystore

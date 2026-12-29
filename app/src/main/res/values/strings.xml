@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">ExpenseTracker</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_transactions">Transactions</string>
+    <string name="tab_categories">Categories</string>
+    <string name="tab_goals">Goals</string>
+    <string name="tab_insights">Insights</string>
+    <string name="switch_to_light_theme">Switch to light theme</string>
+    <string name="switch_to_dark_theme">Switch to dark theme</string>
+    <string name="placeholder_title">Your %1$s space is ready</string>
+    <string name="placeholder_body">Your %1$s overview will appear here.</string>
+    <string name="placeholder_step">A fresh start</string>
+    <string name="transactions_empty">No transactions yet</string>
+    <string name="add_transaction">Add transaction</string>
+    <string name="delete_transaction">Delete transaction</string>
+    <string name="add_category">Add category</string>
+    <string name="delete_category">Delete category</string>
+    <string name="category_name">Category name</string>
+    <string name="emoji">Emoji</string>
+    <string name="amount">Amount</string>
+    <string name="note">Note</string>
+    <string name="category">Category</string>
+    <string name="save">Save</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="add">Add</string>
+    <string name="home_month_total">This month</string>
+    <string name="home_recent">Recent transactions</string>
+</resources>
