@@ -1,5 +1,6 @@
 package com.example.expensetracker.ui.settings
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,10 +19,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.example.expensetracker.R
+import com.example.expensetracker.BuildConfig
 import com.example.expensetracker.ui.components.GroupedSection
 import com.example.expensetracker.ui.components.ListRow
 import com.example.expensetracker.ui.components.PrimaryButton
@@ -49,6 +52,7 @@ fun SettingsScreen(
     onDiagnosticsEnabledChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val darkAppearanceLabel = stringResource(R.string.settings_dark_appearance)
     val diagnosticsLabel = stringResource(R.string.settings_upi_ocr_diagnostics)
 
@@ -185,6 +189,20 @@ fun SettingsScreen(
                             )
                         },
                     )
+                    if (BuildConfig.DEBUG) {
+                        ListRow(
+                            title = stringResource(R.string.settings_upi_ocr_test_screen),
+                            subtitle = stringResource(R.string.settings_upi_ocr_test_screen_description),
+                            onClick = {
+                                context.startActivity(
+                                    Intent().setClassName(
+                                        context,
+                                        "com.example.expensetracker.ui.upi.UpiOcrDebugActivity",
+                                    ),
+                                )
+                            },
+                        )
+                    }
                     if (diagnosticsEnabled) {
                         UpiDiagnosticsDetails(upiOcrDiagnostics)
                     }

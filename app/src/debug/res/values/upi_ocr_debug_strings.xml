@@ -1,0 +1,18 @@
+<resources>
+    <string name="upi_ocr_debug_title">UPI screenshot OCR test</string>
+    <string name="upi_ocr_debug_description">Choose one image to test ML Kit text recognition. The copied image is deleted as soon as processing ends. Recognized text stays on this screen only and is never logged.</string>
+    <string name="upi_ocr_debug_pick_image">Read a test image</string>
+    <string name="upi_ocr_debug_result_title">Recognition result</string>
+    <string name="upi_ocr_debug_raw_text_title">Raw recognized text</string>
+    <string name="upi_ocr_debug_input_path">Input path used: %1$s</string>
+    <string name="upi_ocr_debug_file_path">File path (InputImage.fromFilePath)</string>
+    <string name="upi_ocr_debug_bitmap_path">Bitmap fallback (InputImage.fromBitmap)</string>
+    <string name="upi_ocr_debug_no_path">No input path succeeded</string>
+    <string name="upi_ocr_debug_dimensions">Image dimensions: %1$d × %2$d px</string>
+    <string name="upi_ocr_debug_text_result">Text found: %1$s; lines: %2$d</string>
+    <string name="upi_ocr_debug_yes">Yes</string>
+    <string name="upi_ocr_debug_no">No</string>
+    <string name="upi_ocr_debug_error_class">Error class: %1$s</string>
+    <string name="upi_ocr_debug_error_message">Error message: %1$s</string>
+    <string name="upi_ocr_debug_empty_text">(No text returned.)</string>
+</resources>

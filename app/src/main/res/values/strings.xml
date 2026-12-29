@@ -79,6 +79,8 @@
     <string name="settings_updates">Updates</string>
     <string name="settings_debug">Developer tools</string>
     <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_upi_ocr_test_screen">Test image recognition</string>
+    <string name="settings_upi_ocr_test_screen_description">Open a temporary ML Kit test using one image selected from the gallery.</string>
     <string name="settings_upi_ocr_diagnostics">UPI image diagnostics</string>
     <string name="settings_upi_ocr_diagnostics_description">The report includes processing stages and field detection only; payment details and OCR text are excluded.</string>
     <string name="settings_upi_diagnostics_not_run">Share a screenshot to collect a diagnostic summary.</string>

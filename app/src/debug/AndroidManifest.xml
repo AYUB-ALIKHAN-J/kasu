@@ -5,5 +5,9 @@
             android:name=".ui.preview.DesignPreviewActivity"
             android:exported="false"
             android:theme="@style/Theme.ExpenseTracker" />
+        <activity
+            android:name=".ui.upi.UpiOcrDebugActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ExpenseTracker" />
     </application>
 </manifest>
