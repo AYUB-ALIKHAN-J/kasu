@@ -1,6 +1,6 @@
 package com.example.expensetracker.ui.settings
 
-import android.content.Intent
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,13 +18,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.example.expensetracker.R
 import com.example.expensetracker.BuildConfig
+import com.example.expensetracker.R
 import com.example.expensetracker.ui.components.GroupedSection
 import com.example.expensetracker.ui.components.ListRow
 import com.example.expensetracker.ui.components.PrimaryButton
@@ -36,6 +41,9 @@ import com.example.expensetracker.ui.updates.CheckNowMessage
 import com.example.expensetracker.ui.updates.UpdateUiState
 import com.example.expensetracker.ui.upi.UpiDiagnosticsStage
 import com.example.expensetracker.ui.upi.UpiOcrDiagnostics
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -47,14 +55,34 @@ fun SettingsScreen(
     updateState: UpdateUiState,
     onCheckNow: () -> Unit,
     onUpdateClick: () -> Unit,
+    diagnosticsUnlocked: Boolean = false,
+    onDiagnosticsUnlock: () -> Unit = {},
+    onDiagnosticsClick: () -> Unit = {},
     diagnosticsEnabled: Boolean = false,
     upiOcrDiagnostics: UpiOcrDiagnostics? = null,
     onDiagnosticsEnabledChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val darkAppearanceLabel = stringResource(R.string.settings_dark_appearance)
     val diagnosticsLabel = stringResource(R.string.settings_upi_ocr_diagnostics)
+    val scope = rememberCoroutineScope()
+    val versionTapSequence = remember { VersionTapSequence() }
+    val currentOnUpdateClick by rememberUpdatedState(onUpdateClick)
+    var pendingUpdateNavigation by remember { mutableStateOf<Job?>(null) }
+
+    fun onAppVersionTap() {
+        if (versionTapSequence.registerTap(SystemClock.elapsedRealtime())) {
+            pendingUpdateNavigation?.cancel()
+            pendingUpdateNavigation = null
+            onDiagnosticsUnlock()
+        } else if (updateState.updateAvailable) {
+            pendingUpdateNavigation?.cancel()
+            pendingUpdateNavigation = scope.launch {
+                delay(VERSION_TAP_DEBOUNCE_MILLIS)
+                currentOnUpdateClick()
+            }
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -121,7 +149,7 @@ fun SettingsScreen(
                 ListRow(
                     title = stringResource(R.string.settings_app_version),
                     subtitle = updateState.currentVersion,
-                    onClick = if (updateState.updateAvailable) onUpdateClick else null,
+                    onClick = ::onAppVersionTap,
                     trailingContent = {
                         if (updateState.showUpdateDot) {
                             UpdateDot(
@@ -189,23 +217,20 @@ fun SettingsScreen(
                             )
                         },
                     )
-                    if (BuildConfig.DEBUG) {
-                        ListRow(
-                            title = stringResource(R.string.settings_upi_ocr_test_screen),
-                            subtitle = stringResource(R.string.settings_upi_ocr_test_screen_description),
-                            onClick = {
-                                context.startActivity(
-                                    Intent().setClassName(
-                                        context,
-                                        "com.example.expensetracker.ui.upi.UpiOcrDebugActivity",
-                                    ),
-                                )
-                            },
-                        )
-                    }
                     if (diagnosticsEnabled) {
                         UpiDiagnosticsDetails(upiOcrDiagnostics)
                     }
+                }
+            }
+        }
+        if (diagnosticsUnlocked) {
+            item(key = "unlocked-ocr-diagnostics") {
+                GroupedSection(title = stringResource(R.string.settings_debug)) {
+                    ListRow(
+                        title = stringResource(R.string.settings_diagnostics),
+                        subtitle = stringResource(R.string.settings_diagnostics_description),
+                        onClick = onDiagnosticsClick,
+                    )
                 }
             }
         }
@@ -297,3 +322,5 @@ private fun diagnosticResult(value: Boolean?): String = when (value) {
     false -> stringResource(R.string.settings_upi_diag_no)
     null -> stringResource(R.string.settings_upi_diag_not_reached)
 }
+
+private const val VERSION_TAP_DEBOUNCE_MILLIS = 500L

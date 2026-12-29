@@ -17,30 +17,42 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.expensetracker.R
 import com.example.expensetracker.ui.components.GroupedSection
+import com.example.expensetracker.ui.components.ListRow
 import com.example.expensetracker.ui.components.PrimaryButton
 import com.example.expensetracker.ui.components.ScreenHeader
 import com.example.expensetracker.ui.theme.AppSpacing
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.remember
 
 @Composable
-internal fun UpiOcrDebugScreen(onBack: () -> Unit) {
+internal fun UpiOcrDebugScreen(
+    onBack: () -> Unit,
+    onHideDiagnostics: () -> Unit,
+) {
     val context = LocalContext.current
     val factory = remember(context) { UpiOcrDebugViewModel.Factory(context) }
     val ocrViewModel: UpiOcrDebugViewModel = viewModel(factory = factory)
     val state by ocrViewModel.uiState.collectAsStateWithLifecycle()
+    var hideDiagnostics by rememberSaveable { mutableStateOf(false) }
     val imageWidth = state.widthPx
     val imageHeight = state.heightPx
     val errorClassName = state.errorClassName
+    val hideDiagnosticsLabel = stringResource(R.string.settings_hide_diagnostics)
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri -> uri?.let(ocrViewModel::readImage) },
@@ -86,6 +98,22 @@ internal fun UpiOcrDebugScreen(onBack: () -> Unit) {
                     ) {
                         Text(stringResource(R.string.upi_ocr_debug_pick_image))
                     }
+                    ListRow(
+                        title = hideDiagnosticsLabel,
+                        subtitle = stringResource(R.string.settings_hide_diagnostics_description),
+                        trailingContent = {
+                            Switch(
+                                checked = hideDiagnostics,
+                                onCheckedChange = { hide ->
+                                    hideDiagnostics = hide
+                                    if (hide) onHideDiagnostics()
+                                },
+                                modifier = Modifier.semantics {
+                                    contentDescription = hideDiagnosticsLabel
+                                },
+                            )
+                        },
+                    )
                     if (state.isReading) {
                         CircularProgressIndicator()
                     }

@@ -83,6 +83,7 @@ import com.example.expensetracker.ui.upi.IncomingUpiShare
 import com.example.expensetracker.ui.upi.UpiCaptureViewModel
 import com.example.expensetracker.ui.upi.UpiReviewPhase
 import com.example.expensetracker.ui.upi.UpiReviewSheet
+import com.example.expensetracker.ui.upi.UpiOcrDebugActivity
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -99,6 +100,8 @@ fun ExpenseTrackerApp(
     val themeFlow = container.themePreference.isDarkTheme
     val isDarkTheme by themeFlow.collectAsStateWithLifecycle(initialValue = true)
     val upiDiagnosticsEnabled by container.themePreference.isUpiOcrDiagnosticsEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
+    val diagnosticsUnlocked by container.themePreference.isDiagnosticsUnlocked
         .collectAsStateWithLifecycle(initialValue = false)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -293,6 +296,13 @@ fun ExpenseTrackerApp(
                             },
                             onCategoriesClick = {
                                 backStack.add(CategoriesDestination(CategoriesOrigin.Settings))
+                            },
+                            diagnosticsUnlocked = diagnosticsUnlocked,
+                            onDiagnosticsUnlock = {
+                                scope.launch { container.themePreference.setDiagnosticsUnlocked(true) }
+                            },
+                            onDiagnosticsClick = {
+                                context.startActivity(Intent(context, UpiOcrDebugActivity::class.java))
                             },
                             diagnosticsEnabled = BuildConfig.DEBUG && upiDiagnosticsEnabled,
                             upiOcrDiagnostics = if (BuildConfig.DEBUG) upiOcrDiagnostics else null,

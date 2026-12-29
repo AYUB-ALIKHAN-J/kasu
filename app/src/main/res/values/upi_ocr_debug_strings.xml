@@ -1,4 +1,7 @@
 <resources>
+    <string name="settings_diagnostics_description">Temporary OCR test; this entry is unlocked from the App version row.</string>
+    <string name="settings_hide_diagnostics">Hide diagnostics</string>
+    <string name="settings_hide_diagnostics_description">Turn this on to hide Diagnostics in Settings again.</string>
     <string name="upi_ocr_debug_title">UPI screenshot OCR test</string>
     <string name="upi_ocr_debug_description">Choose one image to test ML Kit text recognition. The copied image is deleted as soon as processing ends. Recognized text stays on this screen only and is never logged.</string>
     <string name="upi_ocr_debug_pick_image">Read a test image</string>
