@@ -6,11 +6,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -22,9 +22,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.example.expensetracker.R
-import com.example.expensetracker.ui.components.GroupedSettingsRow
-import com.example.expensetracker.ui.components.GroupedSettingsSection
+import com.example.expensetracker.ui.components.GroupedSection
+import com.example.expensetracker.ui.components.ListRow
+import com.example.expensetracker.ui.components.PrimaryButton
 import com.example.expensetracker.ui.components.UpdateDot
+import com.example.expensetracker.ui.theme.AppDimensions
 import com.example.expensetracker.ui.theme.AppSpacing
 import com.example.expensetracker.ui.updates.CheckNowMessage
 import com.example.expensetracker.ui.updates.UpdateUiState
@@ -33,6 +35,7 @@ import com.example.expensetracker.ui.updates.UpdateUiState
 fun SettingsScreen(
     isDarkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit,
+    onDesignPreviewClick: (() -> Unit)? = null,
     onAccountsClick: () -> Unit,
     onCategoriesClick: () -> Unit,
     updateState: UpdateUiState,
@@ -46,15 +49,22 @@ fun SettingsScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             horizontal = AppSpacing.medium,
-            vertical = AppSpacing.large,
+            vertical = AppSpacing.medium,
         ),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.large),
     ) {
         item(key = "appearance-section") {
-            GroupedSettingsSection(title = stringResource(R.string.settings_appearance)) {
-                GroupedSettingsRow(
+            GroupedSection(title = stringResource(R.string.settings_appearance)) {
+                ListRow(
                     title = stringResource(R.string.settings_dark_appearance),
-                    leadingIcon = Icons.Outlined.DarkMode,
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Outlined.DarkMode,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(AppDimensions.iconSize),
+                        )
+                    },
                     trailingContent = {
                         Switch(
                             checked = isDarkTheme,
@@ -68,8 +78,8 @@ fun SettingsScreen(
             }
         }
         item(key = "manage-section") {
-            GroupedSettingsSection(title = stringResource(R.string.settings_manage)) {
-                GroupedSettingsRow(
+            GroupedSection(title = stringResource(R.string.settings_manage)) {
+                ListRow(
                     title = stringResource(R.string.accounts_title),
                     onClick = onAccountsClick,
                     trailingContent = {
@@ -81,7 +91,7 @@ fun SettingsScreen(
                         )
                     },
                 )
-                GroupedSettingsRow(
+                ListRow(
                     title = stringResource(R.string.tab_categories),
                     onClick = onCategoriesClick,
                     trailingContent = {
@@ -96,8 +106,8 @@ fun SettingsScreen(
             }
         }
         item(key = "updates-section") {
-            GroupedSettingsSection(title = stringResource(R.string.settings_updates)) {
-                GroupedSettingsRow(
+            GroupedSection(title = stringResource(R.string.settings_updates)) {
+                ListRow(
                     title = stringResource(R.string.settings_app_version),
                     subtitle = updateState.currentVersion,
                     onClick = if (updateState.updateAvailable) onUpdateClick else null,
@@ -115,7 +125,7 @@ fun SettingsScreen(
                         .padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
                 ) {
-                    Button(
+                    PrimaryButton(
                         onClick = onCheckNow,
                         enabled = !updateState.isChecking,
                         modifier = Modifier.fillMaxWidth(),
@@ -137,6 +147,17 @@ fun SettingsScreen(
                         )
                         null -> Unit
                     }
+                }
+            }
+        }
+        if (onDesignPreviewClick != null) {
+            item(key = "debug-design-preview") {
+                GroupedSection(title = stringResource(R.string.settings_debug)) {
+                    ListRow(
+                        title = stringResource(R.string.settings_design_preview),
+                        subtitle = stringResource(R.string.settings_design_preview_description),
+                        onClick = onDesignPreviewClick,
+                    )
                 }
             }
         }

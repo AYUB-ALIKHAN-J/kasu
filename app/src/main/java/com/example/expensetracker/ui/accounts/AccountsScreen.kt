@@ -7,14 +7,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -39,12 +41,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.expensetracker.R
 import com.example.expensetracker.data.model.Account
 import com.example.expensetracker.data.model.AccountBalance
 import com.example.expensetracker.data.model.AccountType
+import com.example.expensetracker.ui.components.AmountText
+import com.example.expensetracker.ui.components.GroupedSection
+import com.example.expensetracker.ui.components.ListRow
+import com.example.expensetracker.ui.components.PrimaryButton
+import com.example.expensetracker.ui.theme.AppDimensions
 import com.example.expensetracker.ui.theme.AppSpacing
 import com.example.expensetracker.util.MoneyFormatter
 import java.math.BigDecimal
@@ -64,11 +70,11 @@ fun AccountsScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(AppSpacing.medium),
+        contentPadding = PaddingValues(horizontal = AppSpacing.medium, vertical = AppSpacing.medium),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
     ) {
         item(key = "add-account") {
-            Button(
+            PrimaryButton(
                 onClick = {
                     editingAccount = null
                     showForm = true
@@ -78,15 +84,19 @@ fun AccountsScreen(
                 Text(stringResource(R.string.accounts_add))
             }
         }
-        items(accounts, key = { it.account.id }) { balance ->
-            AccountRow(
-                balance = balance,
-                onClick = {
-                    editingAccount = balance.account
-                    showForm = true
-                },
-                onDelete = { pendingDeleteId = balance.account.id },
-            )
+        item(key = "accounts-group") {
+            GroupedSection(title = stringResource(R.string.accounts_title)) {
+                accounts.forEach { balance ->
+                    AccountRow(
+                        balance = balance,
+                        onClick = {
+                            editingAccount = balance.account
+                            showForm = true
+                        },
+                        onDelete = { pendingDeleteId = balance.account.id },
+                    )
+                }
+            }
         }
     }
 
@@ -140,36 +150,23 @@ private fun AccountRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = AppSpacing.medium, top = AppSpacing.small, end = AppSpacing.small, bottom = AppSpacing.small),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(balance.account.name, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = stringResource(
-                        when (balance.account.type) {
-                            AccountType.BANK -> R.string.account_type_bank
-                            AccountType.UPI_WALLET -> R.string.account_type_wallet
-                            AccountType.CASH -> R.string.account_type_cash
-                            AccountType.CREDIT_CARD -> R.string.account_type_credit_card
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(MoneyFormatter.format(balance.balancePaise), style = MaterialTheme.typography.bodyLarge)
-                balance.account.lastFourDigits?.let { lastFour ->
-                    Text(
-                        text = stringResource(R.string.accounts_last_four_display, lastFour),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+    ListRow(
+        title = balance.account.name,
+        subtitle = listOfNotNull(
+            stringResource(balance.account.type.labelResource()),
+            balance.account.lastFourDigits?.let { stringResource(R.string.accounts_last_four_display, it) },
+        ).joinToString(" · "),
+        leadingContent = {
+            Icon(
+                imageVector = balance.account.type.icon(),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(AppDimensions.iconSize),
+            )
+        },
+        onClick = onClick,
+        trailingContent = {
+            AmountText(value = MoneyFormatter.format(balance.balancePaise))
             IconButton(onClick = onDelete) {
                 Icon(
                     imageVector = Icons.Outlined.Delete,
@@ -177,8 +174,8 @@ private fun AccountRow(
                     tint = MaterialTheme.colorScheme.error,
                 )
             }
-        }
-    }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -204,12 +201,12 @@ private fun AccountForm(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = AppSpacing.medium)
-            .padding(bottom = AppSpacing.large),
+            .padding(top = AppSpacing.medium, bottom = AppSpacing.large),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
     ) {
         Text(
             text = stringResource(if (account == null) R.string.accounts_add else R.string.accounts_edit),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
         )
         OutlinedTextField(
             value = name,
@@ -297,7 +294,7 @@ private fun AccountForm(
             TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.cancel))
             }
-            Button(
+            PrimaryButton(
                 onClick = {
                     onSave(
                         Account(
@@ -325,6 +322,13 @@ private fun AccountType.labelResource(): Int = when (this) {
     AccountType.UPI_WALLET -> R.string.account_type_wallet
     AccountType.CASH -> R.string.account_type_cash
     AccountType.CREDIT_CARD -> R.string.account_type_credit_card
+}
+
+private fun AccountType.icon() = when (this) {
+    AccountType.BANK -> Icons.Outlined.AccountBalance
+    AccountType.UPI_WALLET -> Icons.Outlined.AccountBalanceWallet
+    AccountType.CASH -> Icons.Outlined.Payments
+    AccountType.CREDIT_CARD -> Icons.Outlined.CreditCard
 }
 
 private fun String.toPaise(): Long? = try {

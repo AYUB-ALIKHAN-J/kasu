@@ -6,26 +6,24 @@ import android.view.Window
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,11 +47,13 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.example.expensetracker.AppContainer
+import com.example.expensetracker.BuildConfig
 import com.example.expensetracker.R
 import com.example.expensetracker.ui.categories.CategoriesScreen
 import com.example.expensetracker.ui.categories.CategoriesViewModel
 import com.example.expensetracker.ui.accounts.AccountsScreen
 import com.example.expensetracker.ui.accounts.AccountsViewModel
+import com.example.expensetracker.ui.components.ScreenHeader
 import com.example.expensetracker.ui.goals.GoalsScreen
 import com.example.expensetracker.ui.home.HomeScreen
 import com.example.expensetracker.ui.home.HomeViewModel
@@ -69,7 +69,6 @@ import com.example.expensetracker.ui.navigation.TransactionsDestination
 import com.example.expensetracker.ui.navigation.UpdateDestination
 import com.example.expensetracker.ui.navigation.rememberReduceMotionPreference
 import com.example.expensetracker.ui.settings.SettingsScreen
-import com.example.expensetracker.ui.theme.AppDimensions
 import com.example.expensetracker.ui.theme.ExpenseTrackerTheme
 import com.example.expensetracker.ui.transactions.TransactionEditorScreen
 import com.example.expensetracker.ui.transactions.TransactionEditorViewModel
@@ -140,30 +139,30 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
         }
     }
 
-    ExpenseTrackerTheme(darkTheme = isDarkTheme) {
+    ExpenseTrackerTheme(darkTheme = isDarkTheme, reduceMotion = reduceMotion) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                LargeTopAppBar(
-                    expandedHeight = AppDimensions.largeTopBarExpandedHeight,
-                    title = {
-                        Text(
-                            text = when (currentDestination) {
-                                is HomeDestination -> stringResource(R.string.tab_home)
-                                is TransactionsDestination -> stringResource(R.string.tab_transactions)
-                                is GoalsDestination -> stringResource(R.string.tab_goals)
-                                is SettingsDestination -> stringResource(R.string.tab_settings)
-                                is AccountsDestination -> stringResource(R.string.accounts_title)
-                                is UpdateDestination -> stringResource(R.string.update_title)
-                                is CategoriesDestination -> stringResource(R.string.tab_categories)
-                                else -> stringResource(R.string.app_name)
-                            },
-                            style = MaterialTheme.typography.headlineMedium,
-                        )
-                    },
-                    navigationIcon = {
-                        if (currentDestination is CategoriesDestination || currentDestination is UpdateDestination || currentDestination is AccountsDestination) {
+                ScreenHeader(
+                    title = stringResource(
+                        when (currentDestination) {
+                            is HomeDestination -> R.string.tab_home
+                            is TransactionsDestination -> R.string.tab_transactions
+                            is GoalsDestination -> R.string.tab_goals
+                            is SettingsDestination -> R.string.tab_settings
+                            is AccountsDestination -> R.string.accounts_title
+                            is UpdateDestination -> R.string.update_title
+                            is CategoriesDestination -> R.string.tab_categories
+                            else -> R.string.app_name
+                        },
+                    ),
+                    navigationContent = if (
+                        currentDestination is CategoriesDestination ||
+                        currentDestination is UpdateDestination ||
+                        currentDestination is AccountsDestination
+                    ) {
+                        {
                             IconButton(onClick = { backStack.removeLastOrNull() }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -171,11 +170,9 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                                 )
                             }
                         }
+                    } else {
+                        null
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                    ),
-                    windowInsets = WindowInsets.statusBars,
                 )
             },
             bottomBar = {
@@ -194,12 +191,18 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                     .fillMaxSize()
                     .padding(innerPadding),
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(if (reduceMotion) 80 else 180)) togetherWith
-                        fadeOut(animationSpec = tween(if (reduceMotion) 80 else 180))
+                    fadeIn(
+                        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+                    ) togetherWith fadeOut(
+                        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+                    )
                 },
                 popTransitionSpec = {
-                    fadeIn(animationSpec = tween(if (reduceMotion) 80 else 180)) togetherWith
-                        fadeOut(animationSpec = tween(if (reduceMotion) 80 else 180))
+                    fadeIn(
+                        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+                    ) togetherWith fadeOut(
+                        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+                    )
                 },
                 entryProvider = entryProvider {
                     entry<HomeDestination> {
@@ -227,6 +230,18 @@ fun ExpenseTrackerApp(window: Window, container: AppContainer) {
                     entry<SettingsDestination> {
                         SettingsScreen(
                             isDarkTheme = isDarkTheme,
+                            onDesignPreviewClick = if (BuildConfig.DEBUG) {
+                                {
+                                    context.startActivity(
+                                        Intent().setClassName(
+                                            context,
+                                            "com.example.expensetracker.ui.preview.DesignPreviewActivity",
+                                        ),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             onAccountsClick = { backStack.add(AccountsDestination) },
                             updateState = updateState,
                             onDarkThemeChange = { dark ->

@@ -17,13 +17,18 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun ExpenseTrackerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val transition = updateTransition(
         targetState = darkTheme,
         label = "theme-mode",
     )
-    val colorScheme = transition.animateSchemeColor()
+    val colorScheme = if (reduceMotion) {
+        if (darkTheme) DarkColorScheme else LightColorScheme
+    } else {
+        transition.animateSchemeColor()
+    }
 
     MaterialTheme(
         colorScheme = colorScheme,
@@ -105,8 +110,8 @@ private fun Transition<Boolean>.animateThemeColor(
 }.value
 
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(30.dp),
-    extraLarge = RoundedCornerShape(36.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )

@@ -1,0 +1,15 @@
+<resources>
+    <string name="design_preview_title">Design system preview</string>
+    <string name="design_preview_light">Light</string>
+    <string name="design_preview_dark">Dark</string>
+    <string name="design_preview_theme_switch">Switch between light and dark themes</string>
+    <string name="design_preview_section_label">Section label</string>
+    <string name="design_preview_group_title">Grouped section</string>
+    <string name="design_preview_row_title">List row title</string>
+    <string name="design_preview_row_subtitle">Supporting text with a little more detail</string>
+    <string name="design_preview_amount">₹12,450.00</string>
+    <string name="design_preview_stat_title">Stat card</string>
+    <string name="design_preview_empty_title">Empty state</string>
+    <string name="design_preview_empty_body">A short, helpful line of guidance.</string>
+    <string name="design_preview_primary_action">Primary action</string>
+</resources>

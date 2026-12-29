@@ -12,6 +12,8 @@
     <string name="placeholder_body">Your %1$s overview will appear here.</string>
     <string name="placeholder_step">A fresh start</string>
     <string name="transactions_empty">No transactions yet</string>
+    <string name="transactions_empty_title">No transactions yet</string>
+    <string name="transactions_empty_body">Your recent spending and income will appear here.</string>
     <string name="add_transaction">Add transaction</string>
     <string name="delete_transaction">Delete transaction</string>
     <string name="add_category">Add category</string>
@@ -40,6 +42,7 @@
     <string name="home_month_total">This month</string>
     <string name="home_month_spending">Spent this month</string>
     <string name="home_month_income">Income: %1$s</string>
+    <string name="home_month_income_label">Income</string>
     <string name="accounts_total_balance">Total across accounts</string>
     <string name="accounts_balance_tap_hint">Tap to view individual account balances</string>
     <string name="home_recent">Recent transactions</string>
@@ -52,6 +55,7 @@
     <string name="settings_dark_appearance">Dark appearance</string>
     <string name="settings_manage">Manage</string>
     <string name="accounts_title">Accounts</string>
+    <string name="categories_group_title">All categories</string>
     <string name="accounts_add">Add account</string>
     <string name="accounts_edit">Edit account</string>
     <string name="accounts_name">Account name</string>
@@ -73,6 +77,9 @@
     <string name="account_type_cash">Cash</string>
     <string name="account_type_credit_card">Credit card</string>
     <string name="settings_updates">Updates</string>
+    <string name="settings_debug">Developer tools</string>
+    <string name="settings_design_preview">Design system preview</string>
+    <string name="settings_design_preview_description">Review reusable components in light and dark themes.</string>
     <string name="settings_update_placeholder">Check for updates</string>
     <string name="settings_coming_soon">Coming soon</string>
     <string name="settings_app_version">App version</string>

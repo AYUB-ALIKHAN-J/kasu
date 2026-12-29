@@ -1,12 +1,10 @@
 package com.example.expensetracker.ui.updates
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,6 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.example.expensetracker.R
+import com.example.expensetracker.ui.components.GroupedSection
+import com.example.expensetracker.ui.components.ListRow
+import com.example.expensetracker.ui.components.PrimaryButton
 import com.example.expensetracker.ui.theme.AppSpacing
 import java.io.File
 
@@ -30,35 +31,27 @@ fun UpdateDetailsScreen(
         verticalArrangement = Arrangement.spacedBy(AppSpacing.medium),
     ) {
         item(key = "update-version") {
-            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-                Text(
-                    text = stringResource(R.string.update_new_version, state.release.release?.version.orEmpty()),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Text(
-                    text = stringResource(R.string.update_current_version, state.currentVersion),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            GroupedSection(title = stringResource(R.string.update_title)) {
+                ListRow(
+                    title = stringResource(R.string.update_new_version, state.release.release?.version.orEmpty()),
+                    subtitle = stringResource(R.string.update_current_version, state.currentVersion),
                 )
             }
         }
         item(key = "release-notes-title") {
-            Text(
-                text = stringResource(R.string.update_release_notes),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-        item(key = "release-notes") {
-            Text(
-                text = state.release.release?.releaseNotes
-                    ?.takeIf(String::isNotBlank)
-                    ?: stringResource(R.string.update_no_release_notes),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            GroupedSection(title = stringResource(R.string.update_release_notes)) {
+                Text(
+                    text = state.release.release?.releaseNotes
+                        ?.takeIf(String::isNotBlank)
+                        ?: stringResource(R.string.update_no_release_notes),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(AppSpacing.medium),
+                )
+            }
         }
         item(key = "download-update") {
-            Button(
+            PrimaryButton(
                 onClick = onDownload,
                 enabled = !state.isDownloading && state.updateAvailable,
                 modifier = Modifier.fillMaxWidth(),
@@ -72,7 +65,7 @@ fun UpdateDetailsScreen(
         }
         state.downloadedApk?.let { apkFile ->
             item(key = "open-installer") {
-                Button(
+                PrimaryButton(
                     onClick = { onOpenInstaller(apkFile) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
