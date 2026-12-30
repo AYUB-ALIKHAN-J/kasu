@@ -6,6 +6,7 @@ import com.example.expensetracker.data.upi.UpiSource
 import com.example.expensetracker.data.upi.UpiTextParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -132,8 +133,8 @@ class UpiTextParserTest {
         assertEquals(13_400L, parsed.amountPaise)
         assertEquals("FAKE CINEMA PRIVATE LTD", parsed.payee)
         assertEquals("fake bike parking", parsed.note)
-        assertEquals("6310", parsed.accountLastFourDigits)
-        assertEquals("622063793411", parsed.reference)
+        assertEquals("4321", parsed.accountLastFourDigits)
+        assertEquals("444444444444", parsed.reference)
         assertEquals("TFAKE2600010000000000001", parsed.transactionId)
         assertNotNull(parsed.timestampMillis)
     }
@@ -146,10 +147,10 @@ class UpiTextParserTest {
         assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
         assertEquals(TransactionKind.EXPENSE, parsed.kind)
         assertEquals(13_400L, parsed.amountPaise)
-        assertEquals("Sri Sai 30", parsed.payee)
+        assertEquals("Fake Store 30", parsed.payee)
         assertEquals("fake turf basketball", parsed.note)
-        assertEquals("8107", parsed.accountLastFourDigits)
-        assertEquals("274901286426", parsed.reference)
+        assertEquals("6543", parsed.accountLastFourDigits)
+        assertEquals("555555555555", parsed.reference)
         assertNotNull(parsed.timestampMillis)
     }
 
@@ -179,6 +180,79 @@ class UpiTextParserTest {
         assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
         assertEquals(TransactionKind.INCOME, parsed.kind)
         assertEquals(75_000L, parsed.amountPaise)
+    }
+
+    @Test
+    fun `PhonePe petrol fixture chooses shorter duplicate amount and reads fields`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_petrol_fake.txt"))
+
+        assertEquals(UpiSource.PHONEPE, parsed.source)
+        assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
+        assertEquals(TransactionKind.EXPENSE, parsed.kind)
+        assertEquals(10_823L, parsed.amountPaise)
+        assertEquals("FAKE RANGANATHAR FUELS", parsed.payee)
+        assertEquals("Petrol", parsed.note)
+        assertEquals("4321", parsed.accountLastFourDigits)
+        assertEquals("111111111111", parsed.reference)
+        assertEquals("TFAKE2600010000000000001", parsed.transactionId)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `PhonePe team lunch fixture joins payee and chooses shorter duplicate amount`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_team_lunch_fake.txt"))
+
+        assertEquals(UpiSource.PHONEPE, parsed.source)
+        assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
+        assertEquals(TransactionKind.EXPENSE, parsed.kind)
+        assertEquals(282_500L, parsed.amountPaise)
+        assertEquals("BAMBOO CAFE AND RESTAURANT", parsed.payee)
+        assertEquals("Team lunch intern", parsed.note)
+        assertEquals("6543", parsed.accountLastFourDigits)
+        assertEquals("222222222222", parsed.reference)
+        assertEquals("TFAKE1112000000000000002", parsed.transactionId)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `Google Pay received fixture is income and has no Pay again note`() {
+        val parsed = UpiTextParser.parse(loadFixture("google_pay_received_fake.txt"))
+
+        assertEquals(UpiSource.GPAY, parsed.source)
+        assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
+        assertEquals(TransactionKind.INCOME, parsed.kind)
+        assertEquals(28_250L, parsed.amountPaise)
+        assertEquals("Fake Received Payer", parsed.payee)
+        assertNull(parsed.note)
+        assertEquals("6543", parsed.accountLastFourDigits)
+        assertEquals("333333333333", parsed.reference)
+        assertNotEquals("0999", parsed.reference)
+        assertNotEquals(parsed.accountLastFourDigits, parsed.reference)
+        assertNotEquals("282.50", parsed.reference)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `PhonePe reference label on its own line reads the next value line`() {
+        val parsed = UpiTextParser.parse(
+            """Transaction Successful
+                |Paid to
+                |SF
+                |FAKE FUEL STOP
+                |Message
+                |Fuel
+                |Debited from
+                |XXXXXX8107
+                |UPI Ref No:
+                |FAKEREF123
+                |Powered by
+                |FAKE BANK
+                |108.23
+            """.trimMargin(),
+        )
+
+        assertEquals("FAKEREF123", parsed.reference)
+        assertNotEquals("8107", parsed.reference)
     }
 
     private fun loadFixture(name: String): String =

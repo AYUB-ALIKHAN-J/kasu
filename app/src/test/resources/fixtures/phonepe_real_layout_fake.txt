@@ -1,7 +1,7 @@
 Transaction Successful
 03:00 pm on 26 Dec 2026
 Paid to
-KL
+FA
 FAKE CINEMA PRIVATE LTD
 Message
 fake.payee@okfake
@@ -10,8 +10,8 @@ fake bike parking
 PhonePe Transaction ID
 TFAKE2600010000000000001
 Debited from
-XX6310
-UTR: 622063793411
+XX4321
+UTR: 444444444444
 Powered by
 FAKE YES BANK
 134

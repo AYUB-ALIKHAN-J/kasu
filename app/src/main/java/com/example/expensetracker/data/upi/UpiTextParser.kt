@@ -37,17 +37,22 @@ data class ParsedUpiTransaction(
 object UpiTextParser {
     private val currencyPattern = Regex("₹\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)")
     private val bareAmountPattern = Regex("^\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*$")
-    private val leadingGoogleReferencePattern = Regex("^\\s*(\\d{12,64})\\s*$")
+    private val leadingGoogleReferencePattern = Regex("^\\s*([A-Za-z0-9]{12,64})\\s*$")
     private val googleReferencePattern = Regex(
-        "(?is)UPI\\s+reference\\s+number\\s*:?\\s*(?:\\r?\\n\\s*)?(\\d{6,64})\\b",
+        "(?is)UPI\\s+reference\\s+number\\s*:?\\s*(?:\\r?\\n\\s*)?([A-Za-z0-9]{12,64})\\b",
     )
-    private val phonePeReferencePattern = Regex("(?i)\\bUTR\\s*:\\s*(\\d{12})\\b")
+    private val phonePeReferenceLabelPattern = Regex(
+        "(?im)^\\s*(?:UTR|UPI\\s+Ref(?:erence)?\\s+No\\.?)\\s*:?\\s*(.*?)\\s*$",
+    )
+    private val phonePeReferenceValuePattern = Regex("^([A-Za-z0-9]{9,16})$")
+    private val googleReferenceValuePattern = Regex("^([A-Za-z0-9]{12,64})$")
     private val labeledNotePattern = Regex("(?im)^\\s*(?:note|message|description)\\s*:?\\s*(.*?)\\s*$")
     private val noteLabelLinePattern = Regex("(?i)^(?:note|message|description)\\s*:?$")
-    private val phonePeAccountPattern = Regex("(?i)\\bXX\\s*\\d*(\\d{4})\\b")
+    private val phonePeAccountPattern = Regex("(?i)\\b(?:XXXXXX|XX)\\s*(\\d{4,})\\b")
     private val bankAccountPattern = Regex("(?im)^.*\\bBANK\\b.*?(\\d{4})\\s*$")
     private val googleBankAccountPattern = Regex("(?im)^\\s*bank\\s+of\\s+.*?(\\d{4})\\s*$")
     private val googlePhoneLinePattern = Regex("(?i)\\+\\s*91\\b")
+    private val avatarInitialsPattern = Regex("(?i)^[A-Z]{1,2}$")
 
     private val dateTimePatterns = listOf(
         DateTimePattern(
@@ -76,18 +81,17 @@ object UpiTextParser {
     fun parse(text: String): ParsedUpiTransaction {
         val receiptText = text.take(MAX_RECEIPT_TEXT_LENGTH)
         val source = when {
-            phonePeReferencePattern.containsMatchIn(receiptText) || receiptText.contains("phonepe", ignoreCase = true) -> UpiSource.PHONEPE
+            phonePeReferenceLabelPattern.containsMatchIn(receiptText) || receiptText.contains("phonepe", ignoreCase = true) -> UpiSource.PHONEPE
             googleReferencePattern.containsMatchIn(receiptText) || receiptText.contains("google pay", ignoreCase = true) ||
                 receiptText.contains("gpay", ignoreCase = true) -> UpiSource.GPAY
             else -> UpiSource.OTHER_UPI
         }
         val reference = when (source) {
-            UpiSource.PHONEPE -> phonePeReferencePattern.find(receiptText)?.groupValues?.get(1)
-            UpiSource.GPAY -> findLeadingGoogleReference(receiptText)
-                ?: googleReferencePattern.find(receiptText)?.groupValues?.get(1)
+            UpiSource.PHONEPE -> findPhonePeReference(receiptText)
+            UpiSource.GPAY -> findGoogleReference(receiptText)
             UpiSource.OTHER_UPI -> null
         }
-        val name = findPayee(receiptText)
+        val name = findPayee(receiptText, source)
         val status = findStatus(receiptText)
 
         return ParsedUpiTransaction(
@@ -115,10 +119,32 @@ object UpiTextParser {
         }
     }
 
-    private fun findPayee(text: String): PayeeMatch? {
+    private fun findPayee(text: String, source: UpiSource): PayeeMatch? {
         val lines = text.lines()
         lines.forEachIndexed { index, rawLine ->
             val line = rawLine.trim()
+
+            if (source == UpiSource.PHONEPE && line.startsWith("Paid to", ignoreCase = true)) {
+                var candidateIndex = index + 1
+                while (candidateIndex < lines.size) {
+                    val candidate = lines[candidateIndex].substringBefore("₹").trim()
+                    if (candidate.isBlank() || avatarInitialsPattern.matches(candidate)) {
+                        candidateIndex++
+                        continue
+                    }
+                    val nextCandidate = lines.getOrNull(candidateIndex + 1)?.trim().orEmpty()
+                    val payee = if (isPayeeContinuation(candidate, nextCandidate)) {
+                        "$candidate $nextCandidate"
+                    } else {
+                        candidate
+                    }.replace(Regex("\\s{2,}"), " ").trim()
+                    if (isPayeeCandidate(payee)) {
+                        return PayeeMatch(payee, TransactionKind.EXPENSE, candidateIndex)
+                    }
+                    candidateIndex++
+                }
+            }
+
             val prefix = when {
                 line.startsWith("Paid to", ignoreCase = true) -> Pair("Paid to", TransactionKind.EXPENSE)
                 line.startsWith("To", ignoreCase = true) && line.getOrNull(2).let { it == null || it.isWhitespace() || it == ':' } ->
@@ -144,6 +170,13 @@ object UpiTextParser {
             return PayeeMatch(cleanName, prefix.second, index)
         }
         return null
+    }
+
+    private fun isPayeeContinuation(first: String, next: String): Boolean {
+        if (first.isBlank() || next.isBlank() || avatarInitialsPattern.matches(next)) return false
+        val finalWord = first.substringAfterLast(' ', "").uppercase(Locale.ROOT)
+        val continuationWord = setOf("AND", "OR", "OF", "FOR", "TO", "THE", "FROM")
+        return finalWord in continuationWord && next.none { it == '@' }
     }
 
     private fun findAmount(text: String, payeeLineIndex: Int?, source: UpiSource): Long? {
@@ -172,7 +205,7 @@ object UpiTextParser {
                 lines[index].trim().startsWith("LPI", ignoreCase = true))
         } ?: return null
 
-        val footerLines = lines.drop(bankIndex + 1)
+        val footerLines = lines.drop(bankIndex + 1).dropLastWhile(String::isBlank)
         val searchableLines = if (
             footerLines.size >= 2 &&
             footerLines.takeLast(2)[0].trim() == "720" &&
@@ -183,8 +216,22 @@ object UpiTextParser {
             footerLines
         }
 
-        return searchableLines
-            .firstNotNullOfOrNull(::amountFromLine)
+        val candidates = searchableLines.mapNotNull { line ->
+            bareAmountPattern.matchEntire(line.trim())?.groupValues?.get(1)
+        }
+
+        candidates.forEachIndexed { longIndex, longCandidate ->
+            candidates.drop(longIndex + 1).forEach { shortCandidate ->
+                val longDigits = longCandidate.replace(",", "")
+                val shortDigits = shortCandidate.replace(",", "")
+                if (longDigits.length > shortDigits.length && longDigits.endsWith(shortDigits)) {
+                    return shortCandidate.toPaiseOrNull()
+                }
+            }
+        }
+
+        return candidates.firstNotNullOfOrNull { it.toPaiseOrNull() }
+            ?: searchableLines.firstNotNullOfOrNull(::amountFromLine)
     }
 
     private fun findGooglePayAmount(lines: List<String>): Long? {
@@ -251,17 +298,17 @@ object UpiTextParser {
 
         if (source == UpiSource.GPAY) {
             val payAgainIndex = lines.indexOfFirst { it.trim().equals("pay again", ignoreCase = true) }
-            if (payAgainIndex > 0) {
-                val note = lines.take(payAgainIndex).asReversed()
-                    .map(String::trim)
-                    .firstOrNull { candidate ->
-                        candidate.isNotBlank() &&
-                            !bareAmountPattern.matches(candidate) &&
-                            !Regex("(?i)^[A-Z]{1,2}$").matches(candidate) &&
-                            isNoteCandidate(candidate)
-                    }
-                if (note != null) return note.take(MAX_NOTE_LENGTH)
-            }
+            if (payAgainIndex < 0) return null
+
+            val note = lines.take(payAgainIndex).asReversed()
+                .map(String::trim)
+                .firstOrNull { candidate ->
+                    candidate.isNotBlank() &&
+                        !bareAmountPattern.matches(candidate) &&
+                        !avatarInitialsPattern.matches(candidate) &&
+                        isNoteCandidate(candidate)
+                }
+            return note?.take(MAX_NOTE_LENGTH)
         }
 
         val labeledMatch = labeledNotePattern.find(text)
@@ -302,14 +349,45 @@ object UpiTextParser {
             !normalized.startsWith("bank of")
     }
 
-    private fun findLeadingGoogleReference(text: String): String? {
+    private fun findPhonePeReference(text: String): String? {
         val lines = text.lines()
-        val firstPartyLine = lines.indexOfFirst { line ->
+        lines.forEachIndexed { index, rawLine ->
+            val labelMatch = phonePeReferenceLabelPattern.matchEntire(rawLine) ?: return@forEachIndexed
+            val inlineValue = labelMatch.groupValues[1].trim()
+            val candidate = inlineValue.ifBlank {
+                lines.drop(index + 1).firstOrNull(String::isNotBlank)?.trim().orEmpty()
+            }
+            val reference = phonePeReferenceValuePattern.matchEntire(candidate)?.groupValues?.get(1)
+            if (reference != null) return reference
+        }
+        return null
+    }
+
+    private fun findGoogleReference(text: String): String? {
+        googleReferencePattern.find(text)?.groupValues?.get(1)?.let { return it }
+
+        val lines = text.lines()
+        val partyIndex = lines.indexOfFirst { line ->
             val normalized = line.trim()
             normalized.startsWith("To", ignoreCase = true) || normalized.startsWith("From", ignoreCase = true)
-        }.let { if (it < 0) lines.size else it }
-        return lines.take(firstPartyLine)
-            .firstNotNullOfOrNull { line -> leadingGoogleReferencePattern.matchEntire(line)?.groupValues?.get(1) }
+        }
+        val bankIndex = lines.indexOfFirst { it.trim().startsWith("Bank of", ignoreCase = true) }
+        val endIndex = listOf(partyIndex, bankIndex)
+            .filter { it >= 0 }
+            .minOrNull()
+            ?: lines.size
+        val phoneIndex = lines.indexOfFirst { googlePhoneLinePattern.containsMatchIn(it) }
+
+        return lines.take(endIndex).withIndex().firstNotNullOfOrNull { (index, rawLine) ->
+            val line = rawLine.trim()
+            val isAmount = currencyPattern.containsMatchIn(line) ||
+                (bareAmountPattern.matches(line) && line.count(Char::isDigit) < MIN_REFERENCE_LENGTH)
+            if (googlePhoneLinePattern.containsMatchIn(line) || (phoneIndex >= 0 && index >= phoneIndex) || isAmount) {
+                null
+            } else {
+                googleReferenceValuePattern.matchEntire(line)?.groupValues?.get(1)
+            }
+        }
     }
 
     private fun findPhonePeTransactionId(text: String): String? {
@@ -366,9 +444,9 @@ object UpiTextParser {
     }
 
     private fun findAccountDigits(text: String): String? {
-        phonePeAccountPattern.find(text)?.let { return it.groupValues[1] }
-        googleBankAccountPattern.find(text)?.let { return it.groupValues[1] }
-        return bankAccountPattern.find(text)?.groupValues?.get(1)
+        phonePeAccountPattern.find(text)?.let { return it.groupValues[1].takeLast(4) }
+        googleBankAccountPattern.find(text)?.let { return it.groupValues[1].takeLast(4) }
+        return bankAccountPattern.find(text)?.groupValues?.get(1)?.takeLast(4)
     }
 
     private data class PayeeMatch(val value: String, val kind: TransactionKind, val lineIndex: Int)
@@ -409,4 +487,6 @@ object UpiTextParser {
     )
     private const val MAX_NOTE_LENGTH = 500
     private const val MAX_RECEIPT_TEXT_LENGTH = 20_000
+    private const val MIN_REFERENCE_LENGTH = 12
+
 }
