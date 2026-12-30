@@ -121,4 +121,66 @@ class UpiTextParserTest {
         assertNull(parsed.payee)
         assertNull(parsed.reference)
     }
+
+    @Test
+    fun `PhonePe real layout fixture extracts successful payment fields`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_real_layout_fake.txt"))
+
+        assertEquals(UpiSource.PHONEPE, parsed.source)
+        assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
+        assertEquals(TransactionKind.EXPENSE, parsed.kind)
+        assertEquals(13_400L, parsed.amountPaise)
+        assertEquals("FAKE CINEMA PRIVATE LTD", parsed.payee)
+        assertEquals("fake bike parking", parsed.note)
+        assertEquals("6310", parsed.accountLastFourDigits)
+        assertEquals("622063793411", parsed.reference)
+        assertEquals("TFAKE2600010000000000001", parsed.transactionId)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `Google Pay real layout fixture extracts successful payment fields`() {
+        val parsed = UpiTextParser.parse(loadFixture("google_pay_real_layout_fake.txt"))
+
+        assertEquals(UpiSource.GPAY, parsed.source)
+        assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
+        assertEquals(TransactionKind.EXPENSE, parsed.kind)
+        assertEquals(13_400L, parsed.amountPaise)
+        assertEquals("Sri Sai 30", parsed.payee)
+        assertEquals("fake turf basketball", parsed.note)
+        assertEquals("8107", parsed.accountLastFourDigits)
+        assertEquals("274901286426", parsed.reference)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `Google Pay From direction extracts income`() {
+        val parsed = UpiTextParser.parse(
+            """274901286427
+                |From Fake Payer
+                |+91 * 0432
+                |750
+                |fake received note
+                |S
+                |Pay again
+                |Completed
+                |27 Dec 2026, 6:45 pm
+                |Bank of Baroda 8108
+                |UPI reference number
+                |To: FAKE RECIPIENT
+                |fake-recipient@okicici on Google Pay
+                |From: FAKE PAYER (Bank of Baroda)
+                |fake-payer@okaxis on Google Pay
+                |Google Pay
+            """.trimMargin(),
+        )
+
+        assertEquals(UpiSource.GPAY, parsed.source)
+        assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
+        assertEquals(TransactionKind.INCOME, parsed.kind)
+        assertEquals(75_000L, parsed.amountPaise)
+    }
+
+    private fun loadFixture(name: String): String =
+        javaClass.classLoader!!.getResource("fixtures/$name")!!.readText()
 }
