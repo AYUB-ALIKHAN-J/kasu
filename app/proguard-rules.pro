@@ -2,10 +2,8 @@
 # Keep application model and database classes available to generated mappings.
 -keep class com.example.expensetracker.data.** { *; }
 
-# ML Kit text recognition discovers implementation details reflectively at runtime.
--keep class com.google.mlkit.vision.text.** { *; }
--keep interface com.google.mlkit.vision.text.** { *; }
--keep class com.google.android.gms.internal.mlkit_vision_text_common.** { *; }
--keep interface com.google.android.gms.internal.mlkit_vision_text_common.** { *; }
--keep class com.google.android.gms.internal.mlkit_vision_text_bundled_common.** { *; }
--keep interface com.google.android.gms.internal.mlkit_vision_text_bundled_common.** { *; }
+# ML Kit loads component registrars and their dependency types reflectively at startup.
+-keep class com.google.mlkit.** { *; }
+-keep interface com.google.mlkit.** { *; }
+-keep class com.google.mlkit.common.internal.MlKitInitProvider { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
