@@ -1,0 +1,15 @@
+Transaction Successful
+06:39 pm on 31 Dec 2026
+Received from
+FAKE PERSON
++91 ••••• •0001
+Banking Name : FAKE BANKING NAME
+Transfer Details
+PhonePe Transaction ID
+TFAKE0000000000000002
+Credited to
+XX0007 ₹1
+UPI Ref No: 222222222222
+Powered by
+FAKE YES BANK
+1

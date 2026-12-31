@@ -162,6 +162,59 @@ class UpiTextParserTest {
     }
 
     @Test
+    fun `PhonePe received with note OCR fixture extracts header amount payee and reordered note`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_received_with_note_ocr_fake.txt"))
+
+        assertEquals(UpiSource.PHONEPE, parsed.source)
+        assertEquals(TransactionKind.INCOME, parsed.kind)
+        assertEquals(100L, parsed.amountPaise)
+        assertEquals("FAKE PERSON", parsed.payee)
+        assertEquals("testing", parsed.note)
+        assertEquals("111111111111", parsed.reference)
+        assertEquals("TFAKE0000000000000001", parsed.transactionId)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `PhonePe received without note OCR fixture uses credited amount and leaves note empty`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_received_without_note_ocr_fake.txt"))
+
+        assertEquals(TransactionKind.INCOME, parsed.kind)
+        assertEquals(100L, parsed.amountPaise)
+        assertEquals("FAKE PERSON", parsed.payee)
+        assertNull(parsed.note)
+        assertEquals("222222222222", parsed.reference)
+        assertEquals("TFAKE0000000000000002", parsed.transactionId)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `PhonePe sent with note OCR fixture reads bare account amount and reordered note`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_sent_with_note_ocr_fake.txt"))
+
+        assertEquals(TransactionKind.EXPENSE, parsed.kind)
+        assertEquals(100L, parsed.amountPaise)
+        assertEquals("FAKE PERSON", parsed.payee)
+        assertEquals("testing", parsed.note)
+        assertEquals("333333333333", parsed.reference)
+        assertEquals("TFAKE0000000000000003", parsed.transactionId)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `PhonePe sent without note OCR fixture uses footer amount and leaves note empty`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_sent_without_note_ocr_fake.txt"))
+
+        assertEquals(TransactionKind.EXPENSE, parsed.kind)
+        assertEquals(100L, parsed.amountPaise)
+        assertEquals("FAKE PERSON", parsed.payee)
+        assertNull(parsed.note)
+        assertEquals("444444444444", parsed.reference)
+        assertEquals("TFAKE0000000000000004", parsed.transactionId)
+        assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
     fun `Google Pay real layout fixture extracts successful payment fields`() {
         val parsed = UpiTextParser.parse(loadFixture("google_pay_real_layout_fake.txt"))
 

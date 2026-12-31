@@ -32,3 +32,4 @@ actions-runner/
 app-release-signed.apk
 app-release-signed.apk.idsig
 *.jks
+money/
