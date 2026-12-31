@@ -97,11 +97,12 @@ object UpiTextParser {
         }
         val name = findPayee(receiptText, source)
         val status = findStatus(receiptText)
+        val kind = findKind(receiptText, source)
 
         return ParsedUpiTransaction(
             source = source,
             status = status,
-            kind = name?.kind,
+            kind = kind,
             amountPaise = findAmount(receiptText, name?.lineIndex, source),
             payee = name?.value,
             note = findNote(receiptText, source),
@@ -158,6 +159,26 @@ object UpiTextParser {
         return null
     }
 
+    private fun findKind(text: String, source: UpiSource): TransactionKind? {
+        val lines = text.lines()
+        if (source == UpiSource.PHONEPE) return findPhonePeDirection(lines)?.kind
+
+        for (rawLine in lines) {
+            val line = rawLine.trim()
+            when {
+                line.startsWith("Received from", ignoreCase = true) -> return TransactionKind.INCOME
+                line.startsWith("Paid to", ignoreCase = true) -> return TransactionKind.EXPENSE
+                line.startsWith("To", ignoreCase = true) &&
+                    line.getOrNull(2).let { it == null || it.isWhitespace() || it == ':' } ->
+                    return TransactionKind.EXPENSE
+                line.startsWith("From", ignoreCase = true) &&
+                    line.getOrNull(4).let { it == null || it.isWhitespace() || it == ':' } ->
+                    return TransactionKind.INCOME
+            }
+        }
+        return null
+    }
+
     private fun findPhonePePayee(lines: List<String>): PayeeMatch? {
         val direction = findPhonePeDirection(lines) ?: return null
         val labelLine = lines[direction.lineIndex].trim()
@@ -185,7 +206,12 @@ object UpiTextParser {
         val messageIndex = lines.indexOfFirstFrom(direction.lineIndex + 1) {
             it.equals("Message", ignoreCase = true)
         }
-        val selected = if (bankingNameIndex >= 0 && messageIndex > bankingNameIndex && candidates.size > 1) {
+        val firstAndSecondAreNameContinuation = candidates.size > 1 &&
+            isPayeeContinuation(candidates[0].second, candidates[1].second)
+        val selected = if (
+            bankingNameIndex >= 0 && messageIndex > bankingNameIndex && candidates.size > 1 &&
+            !firstAndSecondAreNameContinuation
+        ) {
             candidates.last()
         } else {
             candidates.first()
@@ -207,6 +233,9 @@ object UpiTextParser {
                     return PhonePeDirection(index, "Received from", TransactionKind.INCOME)
                 line.startsWith("Paid to", ignoreCase = true) ->
                     return PhonePeDirection(index, "Paid to", TransactionKind.EXPENSE)
+                line.startsWith("From", ignoreCase = true) &&
+                    line.getOrNull(4).let { it == null || it.isWhitespace() || it == ':' } ->
+                    return PhonePeDirection(index, "From", TransactionKind.INCOME)
             }
         }
         return null
@@ -215,6 +244,8 @@ object UpiTextParser {
     private fun isPhonePePayeeCandidate(line: String): Boolean =
         isPayeeCandidate(line) &&
             !phonePeMaskedPhonePattern.matches(line) &&
+            !phonePeAccountPattern.containsMatchIn(line) &&
+            !line.contains('@') &&
             findTimestampIn(line) == null &&
             findStatus(line) == UpiPaymentStatus.UNKNOWN &&
             !line.startsWith("Banking Name", ignoreCase = true)
@@ -222,7 +253,7 @@ object UpiTextParser {
     private fun isPhonePePartyBoundary(line: String): Boolean {
         val normalized = line.trim().lowercase(Locale.ROOT)
         return normalized.startsWith("banking name") ||
-            normalized == "message" ||
+            normalized == "payment details" ||
             normalized.startsWith("phonepe transaction id") ||
             normalized.startsWith("credited to") ||
             normalized.startsWith("debited from") ||
@@ -331,7 +362,7 @@ object UpiTextParser {
             candidates.drop(longIndex + 1).forEach { shortCandidate ->
                 val longDigits = longCandidate.replace(",", "")
                 val shortDigits = shortCandidate.replace(",", "")
-                if (longDigits.length > shortDigits.length && longDigits.endsWith(shortDigits)) {
+                if (longDigits.length == shortDigits.length + 1 && longDigits.drop(1) == shortDigits) {
                     return shortCandidate.toPaiseOrNull()
                 }
             }
@@ -435,21 +466,25 @@ object UpiTextParser {
     private fun findPhonePeNote(lines: List<String>): String? {
         val messageIndex = lines.indexOfFirst { it.trim().equals("Message", ignoreCase = true) }
         if (messageIndex < 0) return null
+        val payee = findPhonePePayee(lines)?.value
 
         for (index in messageIndex + 1 until lines.size) {
             val line = lines[index].trim()
             if (isPhonePeNoteBoundary(line)) break
-            if (isPhonePeNoteValue(line)) return line
+            val isPayeeLine = payee?.let {
+                line.equals(it, ignoreCase = true) || it.startsWith("$line ", ignoreCase = true)
+            } == true
+            if (!isPayeeLine && isPhonePeNoteValue(line)) return line
         }
 
         val direction = findPhonePeDirection(lines) ?: return null
-        val payee = findPhonePePayee(lines) ?: return null
+        val payeeMatch = findPhonePePayee(lines) ?: return null
         val bankingNameIndex = lines.indexOfFirstFrom(direction.lineIndex + 1) {
             it.startsWith("Banking Name", ignoreCase = true)
         }
         if (bankingNameIndex < 0 || messageIndex < bankingNameIndex) return null
 
-        return (direction.lineIndex + 1 until payee.lineIndex)
+        return (direction.lineIndex + 1 until payeeMatch.lineIndex)
             .firstNotNullOfOrNull { index ->
                 lines[index].trim().takeIf(::isPhonePeNoteValue)
             }
@@ -575,6 +610,8 @@ object UpiTextParser {
     }
 
     private fun findTimestamp(text: String): Long? {
+        val headerText = text.lineSequence().take(8).joinToString(" ")
+        findTimestampIn(headerText)?.let { return it }
         for (line in text.lineSequence()) {
             findTimestampIn(line)?.let { return it }
         }
@@ -631,6 +668,7 @@ object UpiTextParser {
         "processing",
         "transfer details",
         "message",
+        "payment details",
         "note",
         "description",
         "pay again",
@@ -647,6 +685,7 @@ object UpiTextParser {
         "payment failed",
         "pending",
         "processing",
+        "payment details",
     )
     private const val MAX_NOTE_LENGTH = 500
     private const val MAX_RECEIPT_TEXT_LENGTH = 20_000

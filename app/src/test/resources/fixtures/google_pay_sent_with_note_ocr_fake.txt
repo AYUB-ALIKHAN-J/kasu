@@ -1,0 +1,17 @@
+To Test Payee Alpha
++91 ••••• ·0000
+₹134
+Test basket
+Pay again
+Completed
+11 Aug 2025, 6:45 pm
+Example Bank 0000
+UPI reference number
+000000000000001
+To: FAKE PAYEE
+fake-payee@okfake on Google Pay
+From: FAKE SENDER (Example Bank)
+fake-sender@okfake on Google Pay
+Google transaction ID
+FAKE-GOOGLE-TRANSACTION-ID
+Google Pay

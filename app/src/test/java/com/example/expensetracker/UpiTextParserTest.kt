@@ -5,6 +5,7 @@ import com.example.expensetracker.data.upi.UpiPaymentStatus
 import com.example.expensetracker.data.upi.UpiSource
 import com.example.expensetracker.data.upi.UpiTextParser
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,26 +17,7 @@ class UpiTextParserTest {
 
     @Test
     fun `Google Pay paid receipt extracts payment fields`() {
-        val parsed = UpiTextParser.parse(
-            """To Test Payee Alpha
-                |+91 ••••• ·0000
-                |₹134
-                |Test basket
-                |Pay again
-                |Completed
-                |11 Aug 2025, 6:45 pm
-                |Example Bank 0000
-                |UPI reference number
-                |000000000000001
-                |To: TEST PAYEE
-                |••••test-payee@invalid on Google Pay
-                |From: TEST SENDER (Example Bank)
-                |••••-0000@invalid on Google Pay
-                |Google transaction ID
-                |TEST-TRANSACTION-ID
-                |Google Pay
-            """.trimMargin(),
-        )
+        val parsed = UpiTextParser.parse(loadFixture("google_pay_sent_with_note_ocr_fake.txt"))
 
         assertEquals(UpiSource.GPAY, parsed.source)
         assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
@@ -69,23 +51,7 @@ class UpiTextParserTest {
 
     @Test
     fun `PhonePe paid receipt extracts UTR and debit account`() {
-        val parsed = UpiTextParser.parse(
-            """Transaction Successful
-                |03:00 pm on 11 Aug 2025
-                |Paid to
-                |Test Merchant ₹20
-                |fake.payee@invalid
-                |Transfer Details
-                |Message
-                |Bike parking
-                |PhonePe Transaction ID
-                |TTEST000000000000
-                |Debited from
-                |XX0001
-                |₹20
-                |UTR: 000000000012
-            """.trimMargin(),
-        )
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_sent_inline_note_fake.txt"))
 
         assertEquals(UpiSource.PHONEPE, parsed.source)
         assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
@@ -231,25 +197,7 @@ class UpiTextParserTest {
 
     @Test
     fun `Google Pay From direction extracts income`() {
-        val parsed = UpiTextParser.parse(
-            """274901286427
-                |From Fake Payer
-                |+91 * 0432
-                |750
-                |fake received note
-                |S
-                |Pay again
-                |Completed
-                |27 Dec 2026, 6:45 pm
-                |Bank of Baroda 8108
-                |UPI reference number
-                |To: FAKE RECIPIENT
-                |fake-recipient@okicici on Google Pay
-                |From: FAKE PAYER (Bank of Baroda)
-                |fake-payer@okaxis on Google Pay
-                |Google Pay
-            """.trimMargin(),
-        )
+        val parsed = UpiTextParser.parse(loadFixture("google_pay_received_with_note_ocr_fake.txt"))
 
         assertEquals(UpiSource.GPAY, parsed.source)
         assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
@@ -351,6 +299,158 @@ class UpiTextParserTest {
         assertEquals("FAKEREF123", parsed.reference)
         assertNotEquals("8107", parsed.reference)
     }
+
+    @Test
+    fun `PhonePe direction is found even when all other fields are missing`() {
+        val paid = UpiTextParser.parse("PhonePe\nPaid to\nMessage\nPayment Details")
+        val received = UpiTextParser.parse("PhonePe\nFrom")
+
+        assertEquals(TransactionKind.EXPENSE, paid.kind)
+        assertNull(paid.amountPaise)
+        assertNull(paid.payee)
+        assertNull(paid.note)
+        assertNull(paid.timestampMillis)
+        assertNull(paid.reference)
+        assertEquals(TransactionKind.INCOME, received.kind)
+        assertNull(received.payee)
+    }
+
+    @Test
+    fun `all known OCR fixtures preserve every extracted and missing field`() {
+        val expectations = listOf(
+            FixtureExpectation(
+                "phonepe_petrol_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 10_823L, "FAKE RANGANATHAR FUELS", "Petrol",
+                "26/12/2026 11:15", "4321", "111111111111", "TFAKE2600010000000000001",
+            ),
+            FixtureExpectation(
+                "phonepe_real_layout_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 13_400L, "FAKE CINEMA PRIVATE LTD", "fake bike parking",
+                "26/12/2026 15:00", "4321", "444444444444", "TFAKE2600010000000000001",
+            ),
+            FixtureExpectation(
+                "phonepe_header_datetime_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 4_250L, "FAKE CORNER STORE", "fake purchase",
+                "30/12/2026 21:38", "4321", "444444444444", "TFAKE000000000000000001",
+            ),
+            FixtureExpectation(
+                "phonepe_received_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.INCOME, 50_000L, "FAKE PAYER J R", null,
+                null, "6543", "555555555555", null,
+            ),
+            FixtureExpectation(
+                "phonepe_received_with_note_ocr_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.INCOME, 100L, "FAKE PERSON", "testing",
+                "31/12/2026 18:43", "0007", "111111111111", "TFAKE0000000000000001",
+            ),
+            FixtureExpectation(
+                "phonepe_received_without_note_ocr_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.INCOME, 100L, "FAKE PERSON", null,
+                "31/12/2026 18:39", "0007", "222222222222", "TFAKE0000000000000002",
+            ),
+            FixtureExpectation(
+                "phonepe_sent_with_note_ocr_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 100L, "FAKE PERSON", "testing",
+                "31/12/2026 18:41", "0007", "333333333333", "TFAKE0000000000000003",
+            ),
+            FixtureExpectation(
+                "phonepe_sent_without_note_ocr_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 100L, "FAKE PERSON", null,
+                "31/12/2026 18:36", "0007", "444444444444", "TFAKE0000000000000004",
+            ),
+            FixtureExpectation(
+                "phonepe_sent_inline_note_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 2_000L, "Test Merchant", "Bike parking",
+                "11/08/2025 15:00", "0001", "000000000012", "TFAKE0000000000000001",
+            ),
+            FixtureExpectation(
+                "phonepe_team_lunch_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 282_500L, "BAMBOO CAFE AND RESTAURANT", "Team lunch intern",
+                "11/12/2026 14:19", "6543", "222222222222", "TFAKE1112000000000000002",
+            ),
+            FixtureExpectation(
+                "phonepe_team_lunch_reordered_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 282_500L, "BAMBOO CAFE AND RESTAURANT", "Team lunch intern",
+                "11/12/2026 14:19", "8107", "787878787878", "TFAKE1112000000000000004",
+            ),
+            FixtureExpectation(
+                "phonepe_janani_message_before_payee_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 12_000L, "JANANI MESS", "Parotaa",
+                "30/12/2026 21:38", "6310", "780009957556", "TFAKE2612302138053572859781",
+            ),
+            FixtureExpectation(
+                "phonepe_leading_digit_amount_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 12_000L, "FAKE CORNER STORE", null,
+                "30/12/2026 21:38", "0008", "121212121212", null,
+            ),
+            FixtureExpectation(
+                "phonepe_grouped_leading_digit_amount_fake.txt", UpiSource.PHONEPE, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 282_500L, "FAKE LUNCH CAFE", "Team lunch",
+                "11/12/2026 14:19", "4567", "232323232323", "TFAKE1112000000000000003",
+            ),
+            FixtureExpectation(
+                "google_pay_real_layout_fake.txt", UpiSource.GPAY, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 13_400L, "Fake Store 30", "fake turf basketball",
+                "27/12/2026 18:45", "6543", "555555555555", null,
+            ),
+            FixtureExpectation(
+                "google_pay_sent_with_note_ocr_fake.txt", UpiSource.GPAY, UpiPaymentStatus.SUCCESS,
+                TransactionKind.EXPENSE, 13_400L, "Test Payee Alpha", "Test basket",
+                "11/08/2025 18:45", "0000", "000000000000001", null,
+            ),
+            FixtureExpectation(
+                "google_pay_received_with_note_ocr_fake.txt", UpiSource.GPAY, UpiPaymentStatus.SUCCESS,
+                TransactionKind.INCOME, 75_000L, "Fake Payer", "fake received note",
+                "27/12/2026 18:45", "8108", "747474747474", null,
+            ),
+            FixtureExpectation(
+                "google_pay_received_fake.txt", UpiSource.GPAY, UpiPaymentStatus.SUCCESS,
+                TransactionKind.INCOME, 28_250L, "Fake Received Payer", null,
+                "16/12/2026 09:37", "6543", "333333333333", null,
+            ),
+            FixtureExpectation(
+                "google_pay_income_reference_next_line_fake.txt", UpiSource.GPAY, UpiPaymentStatus.SUCCESS,
+                TransactionKind.INCOME, 75_000L, "FAKE INCOMING PAYER", null,
+                "30/12/2026 21:38", "6543", "636363636363", null,
+            ),
+            FixtureExpectation(
+                "google_pay_reward_fake.txt", UpiSource.GPAY, UpiPaymentStatus.UNKNOWN,
+                TransactionKind.INCOME, 200L, "Google Pay rewards", null,
+                null, null, null, null,
+            ),
+        )
+
+        val outputDateTime = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ENGLISH)
+        expectations.forEach { expected ->
+            val parsed = UpiTextParser.parse(loadFixture(expected.name))
+            val actualDateTime = parsed.timestampMillis?.let { outputDateTime.format(Date(it)) }
+
+            assertEquals(expected.source, parsed.source, expected.name)
+            assertEquals(expected.status, parsed.status, expected.name)
+            assertEquals(expected.kind, parsed.kind, expected.name)
+            assertEquals(expected.amountPaise, parsed.amountPaise, expected.name)
+            assertEquals(expected.payee, parsed.payee, expected.name)
+            assertEquals(expected.note, parsed.note, expected.name)
+            assertEquals(expected.dateTime, actualDateTime, expected.name)
+            assertEquals(expected.accountLastFourDigits, parsed.accountLastFourDigits, expected.name)
+            assertEquals(expected.reference, parsed.reference, expected.name)
+            assertEquals(expected.transactionId, parsed.transactionId, expected.name)
+        }
+    }
+
+    private data class FixtureExpectation(
+        val name: String,
+        val source: UpiSource,
+        val status: UpiPaymentStatus,
+        val kind: TransactionKind?,
+        val amountPaise: Long?,
+        val payee: String?,
+        val note: String?,
+        val dateTime: String?,
+        val accountLastFourDigits: String?,
+        val reference: String?,
+        val transactionId: String?,
+    )
 
     private fun loadFixture(name: String): String =
         javaClass.classLoader!!.getResource("fixtures/$name")!!.readText()
