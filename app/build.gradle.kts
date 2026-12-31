@@ -1,9 +1,31 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.androidApp)
     alias(libs.plugins.kotlinCompose)
     alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.ksp)
 }
+
+val localVersionProperties = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+}
+val localVersionName = localVersionProperties.getProperty("versionName")
+    ?.takeIf { it.isNotBlank() }
+    ?: error("version.properties must define a non-blank versionName")
+val localVersionCode = localVersionProperties.getProperty("versionCode")
+    ?.toIntOrNull()
+    ?.takeIf { it > 0 }
+    ?: error("version.properties must define a positive integer versionCode")
+val releaseVersionName = System.getenv("RELEASE_VERSION")
+    ?.removePrefix("v")
+    ?.takeIf { it.isNotBlank() }
+    ?: localVersionName
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    ?.also { require(it > 0) { "GITHUB_RUN_NUMBER must be positive when set" } }
+val appVersionCode = Math.addExact(localVersionCode, ciRunNumber ?: 0)
+require(appVersionCode <= 2_100_000_000) { "versionCode exceeds the Google Play maximum" }
+logger.lifecycle("Resolved Android version: versionName=$releaseVersionName, versionCode=$appVersionCode")
 
 val releaseKeystoreFile = System.getenv("RELEASE_STORE_FILE")
 val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
@@ -23,11 +45,8 @@ android {
         minSdk = 24
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = System.getenv("RELEASE_VERSION")
-            ?.removePrefix("v")
-            ?.takeIf { it.isNotBlank() }
-            ?: "1.0"
+        versionCode = appVersionCode
+        versionName = releaseVersionName
 
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")

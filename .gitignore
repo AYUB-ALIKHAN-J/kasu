@@ -28,3 +28,7 @@ skills-lock.json
 *.jks
 *.keystore
 app/src/test/resources/upi-samples/
+actions-runner/
+app-release-signed.apk
+app-release-signed.apk.idsig
+*.jks

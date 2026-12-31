@@ -41,6 +41,9 @@ object UpiTextParser {
     private val googleReferencePattern = Regex(
         "(?is)UPI\\s+reference\\s+number\\s*:?\\s*(?:\\r?\\n\\s*)?([A-Za-z0-9]{12,64})\\b",
     )
+    private val googleReferenceLabelPattern = Regex(
+        "(?i)^\\s*UPI\\s+reference\\s+number\\s*:?[ \\t]*(.*?)\\s*$",
+    )
     private val phonePeReferenceLabelPattern = Regex(
         "(?im)^\\s*(?:UTR|UPI\\s+Ref(?:erence)?\\s+No\\.?)\\s*:?\\s*(.*?)\\s*$",
     )
@@ -73,7 +76,7 @@ object UpiTextParser {
         ),
         DateTimePattern(
             Regex("(?i)(\\d{1,2}:\\d{2}\\s*[AP]\\.?M\\.?)[\\s,]+(?:on\\s+)?(\\d{1,2}\\s+[A-Z]{3,9}\\s+\\d{4})"),
-            listOf("h:mm a d MMM yyyy", "h:mm a d MMMM yyyy"),
+            listOf("d MMM yyyy h:mm a", "d MMMM yyyy h:mm a"),
             timeFirst = true,
         ),
     )
@@ -146,6 +149,8 @@ object UpiTextParser {
             }
 
             val prefix = when {
+                line.startsWith("Received from", ignoreCase = true) ->
+                    Pair("Received from", TransactionKind.INCOME)
                 line.startsWith("Paid to", ignoreCase = true) -> Pair("Paid to", TransactionKind.EXPENSE)
                 line.startsWith("To", ignoreCase = true) && line.getOrNull(2).let { it == null || it.isWhitespace() || it == ':' } ->
                     Pair("To", TransactionKind.EXPENSE)
@@ -364,9 +369,17 @@ object UpiTextParser {
     }
 
     private fun findGoogleReference(text: String): String? {
-        googleReferencePattern.find(text)?.groupValues?.get(1)?.let { return it }
-
         val lines = text.lines()
+        lines.forEachIndexed { index, rawLine ->
+            val line = rawLine.trim()
+            val labelMatch = googleReferenceLabelPattern.matchEntire(line) ?: return@forEachIndexed
+            val inlineValue = labelMatch.groupValues[1].trim()
+            val candidate = inlineValue.ifBlank {
+                lines.drop(index + 1).firstOrNull(String::isNotBlank)?.trim().orEmpty()
+            }
+            googleReferenceValuePattern.matchEntire(candidate)?.groupValues?.get(1)?.let { return it }
+        }
+
         val partyIndex = lines.indexOfFirst { line ->
             val normalized = line.trim()
             normalized.startsWith("To", ignoreCase = true) || normalized.startsWith("From", ignoreCase = true)
@@ -427,9 +440,18 @@ object UpiTextParser {
     }
 
     private fun findTimestamp(text: String): Long? {
+        for (line in text.lineSequence()) {
+            findTimestampIn(line)?.let { return it }
+        }
+        return findTimestampIn(text)
+    }
+
+    private fun findTimestampIn(text: String): Long? {
         for (pattern in dateTimePatterns) {
             val match = pattern.regex.find(text) ?: continue
-            val dateTimeText = "${match.groupValues[1]} ${match.groupValues[2]}"
+            val dateText = match.groupValues[if (pattern.timeFirst) 2 else 1]
+            val timeText = match.groupValues[if (pattern.timeFirst) 1 else 2]
+            val dateTimeText = "$dateText $timeText"
                 .replace(Regex("(?i)\\b(a|p)\\.?m\\.?")) { result ->
                     if (result.value.startsWith("a", ignoreCase = true)) "AM" else "PM"
                 }

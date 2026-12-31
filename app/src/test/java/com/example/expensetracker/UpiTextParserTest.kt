@@ -4,6 +4,8 @@ import com.example.expensetracker.data.model.TransactionKind
 import com.example.expensetracker.data.upi.UpiPaymentStatus
 import com.example.expensetracker.data.upi.UpiSource
 import com.example.expensetracker.data.upi.UpiTextParser
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -140,6 +142,26 @@ class UpiTextParserTest {
     }
 
     @Test
+    fun `PhonePe header timestamp fixture parses time before date`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_header_datetime_fake.txt"))
+        val expectedTimestamp = SimpleDateFormat("d MMM yyyy h:mm a", Locale.ENGLISH)
+            .parse("30 Dec 2026 9:38 PM")!!.time
+
+        assertEquals(TransactionKind.EXPENSE, parsed.kind)
+        assertEquals("FAKE CORNER STORE", parsed.payee)
+        assertEquals(expectedTimestamp, parsed.timestampMillis)
+    }
+
+    @Test
+    fun `PhonePe Received from fixture extracts income payee after avatar`() {
+        val parsed = UpiTextParser.parse(loadFixture("phonepe_received_fake.txt"))
+
+        assertEquals(UpiSource.PHONEPE, parsed.source)
+        assertEquals(TransactionKind.INCOME, parsed.kind)
+        assertEquals("FAKE PAYER J R", parsed.payee)
+    }
+
+    @Test
     fun `Google Pay real layout fixture extracts successful payment fields`() {
         val parsed = UpiTextParser.parse(loadFixture("google_pay_real_layout_fake.txt"))
 
@@ -230,6 +252,28 @@ class UpiTextParserTest {
         assertNotEquals(parsed.accountLastFourDigits, parsed.reference)
         assertNotEquals("282.50", parsed.reference)
         assertNotNull(parsed.timestampMillis)
+    }
+
+    @Test
+    fun `Google Pay income fixture reads reference below its label`() {
+        val parsed = UpiTextParser.parse(loadFixture("google_pay_income_reference_next_line_fake.txt"))
+
+        assertEquals(UpiSource.GPAY, parsed.source)
+        assertEquals(TransactionKind.INCOME, parsed.kind)
+        assertEquals("FAKE INCOMING PAYER", parsed.payee)
+        assertEquals("636363636363", parsed.reference)
+    }
+
+    @Test
+    fun `Google Pay reward fixture reads amount and income payee without reference`() {
+        val parsed = UpiTextParser.parse(loadFixture("google_pay_reward_fake.txt"))
+
+        assertEquals(UpiSource.GPAY, parsed.source)
+        assertEquals(TransactionKind.INCOME, parsed.kind)
+        assertEquals(200L, parsed.amountPaise)
+        assertEquals("Google Pay rewards", parsed.payee)
+        assertNull(parsed.reference)
+        assertNull(parsed.note)
     }
 
     @Test
