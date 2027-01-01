@@ -25,6 +25,4 @@ object AppDimensions {
     val cardPadding = AppSpacing.medium
     val minimumTouchTarget = 48.dp
     val listRowMinHeight = 64.dp
-    val upiReviewSheetMaxHeight = 720.dp
-    val upiScreenshotPreviewMaxHeight = 180.dp
 }

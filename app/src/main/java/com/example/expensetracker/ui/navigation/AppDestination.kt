@@ -22,6 +22,9 @@ data object AccountsDestination : NavKey
 data object UpdateDestination : NavKey
 
 @Serializable
+data class PaymentReviewDestination(val queueId: String) : NavKey
+
+@Serializable
 data class CategoriesDestination(val origin: CategoriesOrigin) : NavKey
 
 @Serializable

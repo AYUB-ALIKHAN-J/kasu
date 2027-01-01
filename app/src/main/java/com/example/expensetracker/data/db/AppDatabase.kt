@@ -13,9 +13,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AccountEntity::class,
         TransactionEntity::class,
         PayeeCategoryEntity::class,
-        UpiShareQueueEntity::class,
+        PaymentShareQueueEntity::class,
     ],
-    version = 5,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -24,7 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun transactionDao(): TransactionDao
     abstract fun payeeCategoryDao(): PayeeCategoryDao
-    abstract fun upiShareQueueDao(): UpiShareQueueDao
+    abstract fun paymentShareQueueDao(): PaymentShareQueueDao
 
     companion object {
         const val OTHER_CATEGORY_ID = 1L
@@ -159,6 +159,94 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `upi_share_queue`")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `upi_review_queue` (
+                        `id` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `imagePath` TEXT NOT NULL,
+                        `app` TEXT,
+                        `kind` TEXT,
+                        `direction` TEXT,
+                        `amountPaise` INTEGER,
+                        `party` TEXT,
+                        `bankingName` TEXT,
+                        `counterpartyBank` TEXT,
+                        `accountDescriptor` TEXT,
+                        `note` TEXT,
+                        `datetime` TEXT,
+                        `phonepeTxId` TEXT,
+                        `gpayTxId` TEXT,
+                        `rawGpayTxId` TEXT,
+                        `utr` TEXT,
+                        `dedupKey` TEXT,
+                        `needsReview` INTEGER NOT NULL,
+                        `reviewReasons` TEXT NOT NULL,
+                        `selectedAccountId` INTEGER,
+                        `selectedCategoryId` INTEGER,
+                        `transactionId` INTEGER,
+                        `failureCode` TEXT,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )""".trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_upi_review_queue_status` ON `upi_review_queue` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_upi_review_queue_dedupKey` ON `upi_review_queue` (`dedupKey`)")
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `upi_review_queue`")
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `payment_share_queue` (
+                        `id` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `image_path` TEXT,
+                        `app` TEXT,
+                        `kind` TEXT,
+                        `direction` TEXT,
+                        `amount_major` REAL,
+                        `party` TEXT,
+                        `banking_name` TEXT,
+                        `counterparty_bank` TEXT,
+                        `account` TEXT,
+                        `note` TEXT,
+                        `datetime` TEXT,
+                        `phonepe_tx_id` TEXT,
+                        `gpay_tx_id` TEXT,
+                        `raw_gpay_tx_id` TEXT,
+                        `utr` TEXT,
+                        `dedup_key` TEXT,
+                        `needs_review` INTEGER NOT NULL,
+                        `review_reasons` TEXT NOT NULL,
+                        `selected_account_id` INTEGER,
+                        `selected_category_id` INTEGER,
+                        `transaction_id` INTEGER,
+                        `failure_code` TEXT,
+                        `created_at_millis` INTEGER NOT NULL,
+                        `updated_at_millis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )""".trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_payment_share_queue_status` ON `payment_share_queue` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_payment_share_queue_dedup_key` ON `payment_share_queue` (`dedup_key`)")
+            }
+        }
+
         @Volatile private var INSTANCE: AppDatabase? = null
 
         fun getInstance(context: Context): AppDatabase =
@@ -183,7 +271,16 @@ abstract class AppDatabase : RoomDatabase() {
                             )
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

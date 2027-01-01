@@ -19,12 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,8 +71,11 @@ import com.example.expensetracker.ui.navigation.MainTab
 import com.example.expensetracker.ui.navigation.SettingsDestination
 import com.example.expensetracker.ui.navigation.TransactionsDestination
 import com.example.expensetracker.ui.navigation.UpdateDestination
+import com.example.expensetracker.ui.navigation.PaymentReviewDestination
 import com.example.expensetracker.ui.navigation.rememberReduceMotionPreference
 import com.example.expensetracker.ui.settings.SettingsScreen
+import com.example.expensetracker.ui.payments.PaymentReviewScreen
+import com.example.expensetracker.ui.payments.PaymentReviewViewModel
 import com.example.expensetracker.ui.theme.ExpenseTrackerTheme
 import com.example.expensetracker.ui.theme.AppSpacing
 import com.example.expensetracker.ui.transactions.TransactionEditorScreen
@@ -79,12 +85,8 @@ import com.example.expensetracker.ui.transactions.TransactionsViewModel
 import com.example.expensetracker.ui.updates.UpdateDetailsScreen
 import com.example.expensetracker.ui.updates.UpdateInstaller
 import com.example.expensetracker.ui.updates.UpdateViewModel
-import com.example.expensetracker.ui.upi.IncomingUpiShare
-import com.example.expensetracker.ui.upi.UpiCaptureViewModel
-import com.example.expensetracker.ui.upi.UpiReviewPhase
-import com.example.expensetracker.ui.upi.UpiReviewSheet
-import com.example.expensetracker.ui.upi.UpiOcrDebugActivity
 import kotlinx.coroutines.launch
+import com.example.expensetracker.data.upi.ShareOutcome
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.IOException
@@ -94,45 +96,27 @@ import java.io.IOException
 fun ExpenseTrackerApp(
     window: Window,
     container: AppContainer,
-    incomingShare: StateFlow<IncomingUpiShare?>,
-    onShareHandled: (Long) -> Unit,
+    shareOutcome: StateFlow<ShareOutcome?>,
+    onRetryShare: (String) -> Unit,
+    onDismissShare: () -> Unit,
 ) {
     val themeFlow = container.themePreference.isDarkTheme
     val isDarkTheme by themeFlow.collectAsStateWithLifecycle(initialValue = true)
-    val upiDiagnosticsEnabled by container.themePreference.isUpiOcrDiagnosticsEnabled
-        .collectAsStateWithLifecycle(initialValue = false)
-    val diagnosticsUnlocked by container.themePreference.isDiagnosticsUnlocked
-        .collectAsStateWithLifecycle(initialValue = false)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val backStack = rememberNavBackStack(HomeDestination)
     val currentDestination = backStack.lastOrNull()
+    val paymentShareOutcome by shareOutcome.collectAsStateWithLifecycle(initialValue = null)
     val reduceMotion = rememberReduceMotionPreference()
     val updateViewModel: UpdateViewModel = viewModel(
         factory = UpdateViewModel.Factory(container.updateRepository),
     )
-    val upiCaptureViewModel: UpiCaptureViewModel = viewModel(
-        factory = UpiCaptureViewModel.Factory(
-            context = context,
-            categoryRepository = container.categoryRepository,
-            accountRepository = container.accountRepository,
-            captureRepository = container.upiCaptureRepository,
-            ioDispatcher = container.ioDispatcher,
-            queueStore = container.upiShareQueueStore,
-        ),
-    )
-    val sharedIntent by incomingShare.collectAsStateWithLifecycle()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
-    val upiOcrDiagnostics by upiCaptureViewModel.diagnostics.collectAsStateWithLifecycle()
     val updateInstaller = remember(context) { UpdateInstaller(context) }
     val installSettingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         updateViewModel.onInstallPermissionSettingsReturned(updateInstaller.canInstallPackages())
-    }
-
-    LaunchedEffect(upiCaptureViewModel, upiDiagnosticsEnabled) {
-        upiCaptureViewModel.setDiagnosticsEnabled(upiDiagnosticsEnabled)
     }
 
     LaunchedEffect(updateViewModel, updateInstaller, installSettingsLauncher) {
@@ -147,17 +131,6 @@ fun ExpenseTrackerApp(
     var editorEditId by rememberSaveable { mutableLongStateOf(-1L) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
     var editorSessionKey by rememberSaveable { mutableIntStateOf(0) }
-    val upiSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var showUpiReview by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(sharedIntent?.id) {
-        sharedIntent?.let { share ->
-            showUpiReview = true
-            upiCaptureViewModel.onShareReceived(share, upiDiagnosticsEnabled)
-            onShareHandled(share.id)
-        }
-    }
-
     fun openEditor(transactionId: Long = 0L) {
         editorEditId = transactionId
         editorSessionKey++
@@ -196,6 +169,7 @@ fun ExpenseTrackerApp(
                             is SettingsDestination -> R.string.tab_settings
                             is AccountsDestination -> R.string.accounts_title
                             is UpdateDestination -> R.string.update_title
+                            is PaymentReviewDestination -> R.string.payment_review_title
                             is CategoriesDestination -> R.string.tab_categories
                             else -> R.string.app_name
                         },
@@ -203,7 +177,8 @@ fun ExpenseTrackerApp(
                     navigationContent = if (
                         currentDestination is CategoriesDestination ||
                         currentDestination is UpdateDestination ||
-                        currentDestination is AccountsDestination
+                        currentDestination is AccountsDestination ||
+                        currentDestination is PaymentReviewDestination
                     ) {
                         {
                             IconButton(onClick = { backStack.removeLastOrNull() }) {
@@ -254,15 +229,9 @@ fun ExpenseTrackerApp(
                                 factory = HomeViewModel.Factory(
                                     container.transactionRepository,
                                     container.accountRepository,
-                                    container.upiShareQueueStore,
                                 ),
                             ),
-                            onOpenQueueItem = { id ->
-                                upiCaptureViewModel.onQueueReview(id)
-                                showUpiReview = true
-                            },
                             onOpenTransaction = ::openEditor,
-                            onDismissQueueItem = { id -> scope.launch { container.upiShareQueueStore.dismiss(id) } },
                         )
                     }
                     entry<TransactionsDestination> {
@@ -305,24 +274,6 @@ fun ExpenseTrackerApp(
                             onCategoriesClick = {
                                 backStack.add(CategoriesDestination(CategoriesOrigin.Settings))
                             },
-                            diagnosticsUnlocked = diagnosticsUnlocked,
-                            onDiagnosticsUnlock = {
-                                scope.launch { container.themePreference.setDiagnosticsUnlocked(true) }
-                            },
-                            onDiagnosticsClick = {
-                                context.startActivity(Intent(context, UpiOcrDebugActivity::class.java))
-                            },
-                            diagnosticsEnabled = BuildConfig.DEBUG && upiDiagnosticsEnabled,
-                            upiOcrDiagnostics = if (BuildConfig.DEBUG) upiOcrDiagnostics else null,
-                            onDiagnosticsEnabledChange = if (BuildConfig.DEBUG) {
-                                { enabled ->
-                                    scope.launch {
-                                        container.themePreference.setUpiOcrDiagnosticsEnabled(enabled)
-                                    }
-                                }
-                            } else {
-                                null
-                            },
                         )
                     }
                     entry<CategoriesDestination> {
@@ -353,6 +304,22 @@ fun ExpenseTrackerApp(
                             },
                         )
                     }
+                    entry<PaymentReviewDestination> { key ->
+                        PaymentReviewScreen(
+                            viewModel = viewModel(
+                                key = "payment-review-${key.queueId}",
+                                factory = PaymentReviewViewModel.Factory(
+                                    key.queueId,
+                                    container.paymentShareQueueDao,
+                                    container.accountDao,
+                                    container.categoryDao,
+                                    container.accountRepository,
+                                    container.transactionRepository,
+                                ),
+                            ),
+                            onDone = { backStack.removeLastOrNull() },
+                        )
+                    }
                 },
             )
         }
@@ -381,40 +348,41 @@ fun ExpenseTrackerApp(
             }
         }
 
-        if (showUpiReview) {
-            ModalBottomSheet(
-                onDismissRequest = {
-                    upiCaptureViewModel.cancelReview()
-                    showUpiReview = false
-                },
-                sheetState = upiSheetState,
-                dragHandle = { BottomSheetDefaults.DragHandle() },
-            ) {
-                val state by upiCaptureViewModel.uiState.collectAsStateWithLifecycle()
-                if (state.phase == UpiReviewPhase.PROCESSING) {
-                    androidx.compose.foundation.layout.Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(AppSpacing.large),
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(AppSpacing.medium),
-                    ) {
-                        androidx.compose.material3.CircularProgressIndicator()
-                        androidx.compose.material3.Text(stringResource(R.string.upi_processing))
-                    }
-                } else {
-                    UpiReviewSheet(
-                        viewModel = upiCaptureViewModel,
-                        onCancel = {
-                            upiCaptureViewModel.cancelReview()
-                            scope.launch { upiSheetState.hide() }.invokeOnCompletion { showUpiReview = false }
-                        },
-                        onSaved = {
-                            scope.launch { upiSheetState.hide() }.invokeOnCompletion { showUpiReview = false }
-                        },
-                    )
-                }
+        paymentShareOutcome?.let { outcome ->
+            val title = when (outcome) {
+                is ShareOutcome.Saved -> stringResource(R.string.payment_share_saved)
+                is ShareOutcome.Duplicate -> stringResource(R.string.payment_share_duplicate)
+                is ShareOutcome.Review -> stringResource(R.string.payment_review_title)
+                is ShareOutcome.Failed -> stringResource(R.string.payment_share_failed)
             }
+            AlertDialog(
+                onDismissRequest = onDismissShare,
+                title = { Text(title) },
+                text = {
+                    if (outcome is ShareOutcome.Failed) {
+                        Text(stringResource(R.string.payment_share_failed))
+                    }
+                },
+                confirmButton = {
+                    when (outcome) {
+                        is ShareOutcome.Review -> Button(onClick = {
+                            onDismissShare()
+                            backStack.add(PaymentReviewDestination(outcome.queueId))
+                        }) { Text(stringResource(R.string.payment_review_title)) }
+                        is ShareOutcome.Failed -> Button(onClick = { onRetryShare(outcome.queueId) }) {
+                            Text(stringResource(R.string.payment_share_retry))
+                        }
+                        else -> Button(onClick = onDismissShare) { Text(stringResource(R.string.ok)) }
+                    }
+                },
+                dismissButton = if (outcome is ShareOutcome.Failed) {
+                    { Button(onClick = onDismissShare) { Text(stringResource(R.string.cancel)) } }
+                } else {
+                    null
+                },
+            )
         }
+
     }
 }
 

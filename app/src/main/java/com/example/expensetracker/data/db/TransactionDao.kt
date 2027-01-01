@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -29,6 +30,8 @@ data class TransactionWithCategory(
 
 @Dao
 interface TransactionDao {
+  data class ImportedTransactionResult(val transactionId: Long, val inserted: Boolean)
+
     @Query(
         """
         SELECT t.id, t.amount_cents AS amountCents, t.note,
@@ -70,6 +73,20 @@ interface TransactionDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFromUpi(transaction: TransactionEntity): Long
+
+    @Transaction
+    suspend fun insertOrFindByDedupKey(transaction: TransactionEntity): ImportedTransactionResult {
+      val key = transaction.dedupKey
+      if (key != null) {
+        getIdByDedupKey(key)?.let { return ImportedTransactionResult(it, inserted = false) }
+      }
+      val insertedId = insertFromUpi(transaction)
+      if (insertedId != -1L) return ImportedTransactionResult(insertedId, inserted = true)
+      val duplicateId = key?.let { getIdByDedupKey(it) }
+        ?: transaction.upiReference?.let { getIdByUpiReference(it) }
+        ?: return ImportedTransactionResult(0L, inserted = false)
+      return ImportedTransactionResult(duplicateId, inserted = false)
+    }
 
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE upi_reference = :reference)")
     suspend fun hasUpiReference(reference: String): Boolean
