@@ -11,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.expensetracker.data.upi.PaymentShareProcessor
 import com.example.expensetracker.data.upi.ShareOutcome
 import com.example.expensetracker.data.upi.SharedImageImporter
+import com.example.expensetracker.data.upi.UpiShareLog
 import com.example.expensetracker.ui.ExpenseTrackerApp
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
             sharedIntent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
         } ?: return false
 
+        UpiShareLog.received()
         startPrivateCopyAndProcessing(imageUri)
         return true
     }
@@ -73,6 +75,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val privateImage = imageImporter.copy(imageUri, queueId)
+                UpiShareLog.copied()
                 lastUncopiedShareId = null
                 val remaining = PaymentShareProcessor.SHARE_TIMEOUT_MILLIS -
                     (SystemClock.elapsedRealtime() - startedAt)
@@ -82,11 +85,13 @@ class MainActivity : ComponentActivity() {
                     remaining,
                 )
             } catch (error: TimeoutCancellationException) {
-                mutableShareOutcome.value = ShareOutcome.Failed(queueId, "timeout")
+                UpiShareLog.failed("COPIED", error)
+                mutableShareOutcome.value = ShareOutcome.Failed(queueId, "timeout", "COPIED")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                mutableShareOutcome.value = ShareOutcome.Failed(queueId, "share_uri_unreadable")
+                UpiShareLog.failed("COPIED", error)
+                mutableShareOutcome.value = ShareOutcome.Failed(queueId, "share_uri_unreadable", "COPIED")
             }
         }
     }

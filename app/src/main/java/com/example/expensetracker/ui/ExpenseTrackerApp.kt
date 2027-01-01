@@ -87,6 +87,7 @@ import com.example.expensetracker.ui.updates.UpdateInstaller
 import com.example.expensetracker.ui.updates.UpdateViewModel
 import kotlinx.coroutines.launch
 import com.example.expensetracker.data.upi.ShareOutcome
+import com.example.expensetracker.data.upi.UpiShareLog
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.IOException
@@ -383,6 +384,10 @@ fun ExpenseTrackerApp(
             )
         }
 
+        LaunchedEffect(paymentShareOutcome) {
+            val failed = paymentShareOutcome as? ShareOutcome.Failed
+            if (failed != null) UpiShareLog.failed(failed.failedStage)
+        }
     }
 }
 
