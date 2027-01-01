@@ -8,6 +8,7 @@ import com.example.expensetracker.data.update.UpdateStateStore
 import com.example.expensetracker.data.update.compareVersions
 import com.example.expensetracker.data.update.isDailyUpdateCheckDue
 import com.example.expensetracker.data.update.isNewerVersion
+import com.example.expensetracker.data.update.parseLatestReleaseResponse
 import com.example.expensetracker.ui.updates.UpdateViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,6 +20,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import java.io.File
+import java.io.IOException
 import java.net.UnknownHostException
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -60,15 +62,50 @@ class UpdateFeatureTest {
     }
 
     @Test
-    fun `offline check does not crash or expose an error`() = runTest(dispatcher) {
-        val now = DAY_MILLIS + 10L
-        val store = MemoryUpdateStateStore(
-            StoredUpdateState(lastCheckMillis = 1L),
+    fun `null release ends in a safe silent check state`() = assertFailedCheckIsSafe {
+        parseLatestReleaseResponse("null")
+    }
+
+    @Test
+    fun `missing release tag ends in a safe silent check state`() = assertFailedCheckIsSafe {
+        parseLatestReleaseResponse(
+            """{"assets":[{"name":"sample.apk","browser_download_url":"https://example.invalid/sample.apk"}]}""",
         )
+    }
+
+    @Test
+    fun `missing apk asset ends in a safe silent check state`() = assertFailedCheckIsSafe {
+        parseLatestReleaseResponse("""{"tag_name":"v9.9.9","assets":[]}""")
+    }
+
+    @Test
+    fun `malformed release version ends in a safe silent check state`() = assertFailedCheckIsSafe {
+        UpdateRelease(
+            version = "not-a-version",
+            releaseNotes = "synthetic fixture",
+            apkUrl = "https://example.invalid/sample.apk",
+        )
+    }
+
+    @Test
+    fun `network failure ends in a safe silent check state`() = assertFailedCheckIsSafe {
+        throw UnknownHostException("synthetic network failure")
+    }
+
+    @Test
+    fun `missing internet permission ends in a safe silent check state`() = assertFailedCheckIsSafe {
+        throw SecurityException("synthetic missing internet permission")
+    }
+
+    private fun assertFailedCheckIsSafe(
+        release: suspend () -> UpdateRelease?,
+    ) = runTest(dispatcher) {
+        val now = DAY_MILLIS + 10L
+        val store = MemoryUpdateStateStore(StoredUpdateState(lastCheckMillis = 1L))
         val repository = UpdateRepository(
             currentVersion = "1.0.0",
             stateStore = store,
-            releaseDataSource = OfflineReleaseDataSource(),
+            releaseDataSource = FakeReleaseDataSource(release),
             apkDirectory = Files.createTempDirectory("update-apks").toFile(),
             ioDispatcher = dispatcher,
             currentTimeMillis = { now },
@@ -85,11 +122,13 @@ class UpdateFeatureTest {
         assertFalse(viewModel.uiState.value.downloadFailed)
     }
 
-    private class OfflineReleaseDataSource : UpdateReleaseDataSource {
-        override suspend fun fetchLatestRelease(): UpdateRelease = throw UnknownHostException("offline")
+    private class FakeReleaseDataSource(
+        private val release: suspend () -> UpdateRelease?,
+    ) : UpdateReleaseDataSource {
+        override suspend fun fetchLatestRelease(): UpdateRelease? = release()
 
         override suspend fun downloadApk(url: String, destination: File) {
-            throw UnknownHostException("offline")
+            throw IOException("Not used by update check tests")
         }
     }
 

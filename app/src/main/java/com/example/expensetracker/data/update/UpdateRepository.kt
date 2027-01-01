@@ -34,6 +34,7 @@ class UpdateRepository(
 
                 stateStore.recordCheckAttempt(now)
                 val release = releaseDataSource.fetchLatestRelease()
+                    ?: return@withLock UpdateCheckResult.Failed
                 if (compareVersions(release.version, currentVersion) == null) {
                     return@withLock UpdateCheckResult.Failed
                 }
@@ -46,7 +47,7 @@ class UpdateRepository(
                 )
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: IOException) {
+            } catch (error: Exception) {
                 UpdateCheckResult.Failed
             }
         }
