@@ -1,7 +1,9 @@
 package com.example.expensetracker.data.upi
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.net.Uri
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
@@ -11,6 +13,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -25,22 +28,10 @@ internal class AndroidReceiptOcrAdapter(
 
     override suspend fun recognize(file: File, imageWidth: Int, imageHeight: Int): ReceiptOcrOutput =
         withContext(ioDispatcher) {
-            val paddle = try {
-                PaddleOcrRuntime.modelOrThrow(context)
-            } catch (_: PaddleModelLoadException) {
-                null
-            }
-            if (paddle != null) {
-                ReceiptOcrOutput(
-                    lines = paddle.recognize(file, imageWidth, imageHeight, coroutineContext),
-                    engine = "Paddle Lite",
-                )
-            } else {
-                ReceiptOcrOutput(
-                    lines = recognizeWithMlKit(file, imageWidth, imageHeight),
-                    engine = "ML Kit (fallback)",
-                )
-            }
+            ReceiptOcrOutput(
+                lines = recognizeWithMlKit(file, imageWidth, imageHeight),
+                engine = "ML Kit",
+            )
         }
 
     private suspend fun recognizeWithMlKit(
@@ -48,8 +39,30 @@ internal class AndroidReceiptOcrAdapter(
         imageWidth: Int,
         imageHeight: Int,
     ): List<ReceiptLine> {
-        val image = InputImage.fromFilePath(context, Uri.fromFile(file))
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        var fallbackBitmap: Bitmap? = null
+        val image = try {
+            InputImage.fromFilePath(context, Uri.fromFile(file))
+        } catch (filePathError: Exception) {
+            try {
+                val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                    ?: throw IOException("Copied image could not be decoded")
+                fallbackBitmap = bitmap
+                InputImage.fromBitmap(bitmap, readExifRotation(file))
+            } catch (bitmapError: Exception) {
+                fallbackBitmap?.recycle()
+                throw IOException(
+                    "File input failed (${filePathError.javaClass.simpleName}); " +
+                        "bitmap input failed (${bitmapError.javaClass.simpleName})",
+                    bitmapError,
+                )
+            }
+        }
+        val recognizer = try {
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        } catch (error: Exception) {
+            fallbackBitmap?.recycle()
+            throw error
+        }
         try {
             val recognized = recognizer.process(image).awaitResult()
             val detectedLines = recognized.textBlocks.flatMap { it.lines }.mapNotNull { line ->
@@ -75,7 +88,24 @@ internal class AndroidReceiptOcrAdapter(
             return ReceiptParser.extractLines(detectedLines, imageWidth, imageHeight)
         } finally {
             recognizer.close()
+            fallbackBitmap?.recycle()
         }
+    }
+
+    private fun readExifRotation(file: File): Int = try {
+        when (
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        ) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270
+            else -> 0
+        }
+    } catch (_: IOException) {
+        0
     }
 
     private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
