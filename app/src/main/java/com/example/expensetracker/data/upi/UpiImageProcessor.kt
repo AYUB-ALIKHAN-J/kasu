@@ -3,6 +3,7 @@ package com.example.expensetracker.data.upi
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.net.Uri
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -83,7 +84,12 @@ class UpiImageProcessor(
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         validateDimensions(bounds.outWidth, bounds.outHeight)
-        ImageDimensions(bounds.outWidth, bounds.outHeight)
+        val orientation = readExifOrientation(file)
+        if (orientation in ORIENTATIONS_THAT_SWAP_DIMENSIONS) {
+            ImageDimensions(bounds.outHeight, bounds.outWidth)
+        } else {
+            ImageDimensions(bounds.outWidth, bounds.outHeight)
+        }
     }
 
     suspend fun recognizeReceipt(
@@ -109,6 +115,15 @@ class UpiImageProcessor(
         }
     }
 
+    private fun readExifOrientation(file: File): Int = try {
+        ExifInterface(file.absolutePath).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL,
+        )
+    } catch (_: IOException) {
+        ExifInterface.ORIENTATION_NORMAL
+    }
+
     private fun calculateInSampleSize(width: Int, height: Int, requestedSize: Int): Int {
         var sampleSize = 1
         while (width / sampleSize > requestedSize || height / sampleSize > requestedSize) {
@@ -122,5 +137,11 @@ class UpiImageProcessor(
         const val MAX_IMAGE_BYTES = 20L * 1024L * 1024L
         const val MAX_IMAGE_PIXELS = 24_000_000L
         const val THUMBNAIL_SIZE = 320
+        val ORIENTATIONS_THAT_SWAP_DIMENSIONS = setOf(
+            ExifInterface.ORIENTATION_TRANSPOSE,
+            ExifInterface.ORIENTATION_ROTATE_90,
+            ExifInterface.ORIENTATION_TRANSVERSE,
+            ExifInterface.ORIENTATION_ROTATE_270,
+        )
     }
 }

@@ -2,8 +2,11 @@ package com.example.expensetracker.data.upi
 
 import android.content.Context
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.example.expensetracker.data.db.AppDatabase
 import com.example.expensetracker.data.model.Transaction
 import com.example.expensetracker.data.repository.UpiCaptureRepository
@@ -113,7 +116,13 @@ class UpiShareWorker(appContext: Context, parameters: WorkerParameters) :
 
         if (recognition.lines.isEmpty()) {
             queueStore.updateIfActive(queueId) {
-                it.copy(status = UpiShareQueueStatus.NEEDS_REVIEW, stage = "PARSER_RESULT", resultCode = 141)
+                it.copy(
+                    status = UpiShareQueueStatus.NEEDS_REVIEW,
+                    stage = "PARSER_RESULT",
+                    resultCode = 141,
+                    imagePath = file.absolutePath,
+                    reviewReasons = listOf("no_text_detected"),
+                )
             }
             SharePipelineTrace.log("PARSER_RESULT", 141)
             return Result.success()
@@ -125,10 +134,43 @@ class UpiShareWorker(appContext: Context, parameters: WorkerParameters) :
             dimensions.heightPx.toDouble(),
         )
         val parsed = ReceiptResultMapper.toParsedTransaction(receipt, recognition.lines)
+        val database = AppDatabase.getInstance(applicationContext)
+        val captureRepository = UpiCaptureRepository(database, Dispatchers.IO)
+        val referenceId = captureRepository.existingId(parsed.reference)
+        val existingId = UpiShareQueuePolicy.selectDuplicateTransactionId(
+            referenceId = referenceId,
+            dedupKeyId = if (referenceId == null) {
+                captureRepository.existingIdByDedupKey(parsed.dedupKey)
+            } else {
+                null
+            },
+        )
+        if (existingId != null) {
+            queueStore.updateIfActive(queueId) {
+                it.copy(
+                    status = UpiShareOutcomeResolver.duplicate(),
+                    stage = "DUPLICATE",
+                    resultCode = 160,
+                    imagePath = null,
+                    source = parsed.source,
+                    reference = parsed.reference,
+                    existingTransactionId = existingId,
+                )
+            }
+            SharePipelineTrace.log("DUPLICATE", 160)
+            file.delete()
+            return Result.success()
+        }
 
-        if (receipt.needsReview || parsed.status != UpiPaymentStatus.SUCCESS ||
-            parsed.amountPaise == null || parsed.payee.isNullOrBlank() || parsed.kind == null
-        ) {
+        val gate = UpiShareAutoSaveGate.evaluate(
+            receipt = receipt,
+            lines = recognition.lines,
+            parsed = parsed,
+            referenceAlreadySaved = false,
+        )
+        if (!gate.canAutoSave || parsed.payee.isNullOrBlank()) {
+            val reviewReasons = (gate.reviewReasons +
+                if (parsed.payee.isNullOrBlank()) listOf("missing_payee") else emptyList()).distinct().sorted()
             queueStore.updateIfActive(queueId) {
                 it.copy(
                     status = UpiShareQueueStatus.NEEDS_REVIEW,
@@ -143,8 +185,7 @@ class UpiShareWorker(appContext: Context, parameters: WorkerParameters) :
                     accountLastFourDigits = parsed.accountLastFourDigits,
                     reference = parsed.reference,
                     kind = parsed.kind?.name,
-                    dedupKey = parsed.dedupKey,
-                    reviewReasons = receipt.reviewReasons,
+                    reviewReasons = reviewReasons,
                     paymentStatus = parsed.status,
                 )
             }
@@ -152,20 +193,19 @@ class UpiShareWorker(appContext: Context, parameters: WorkerParameters) :
             return Result.success()
         }
 
-        val database = AppDatabase.getInstance(applicationContext)
-        val captureRepository = UpiCaptureRepository(database, Dispatchers.IO)
-        val timestamp = parsed.timestampMillis ?: System.currentTimeMillis()
+        val timestamp = requireNotNull(parsed.timestampMillis)
+        val savedAtMillis = System.currentTimeMillis()
         val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = timestamp }
         val transaction = Transaction(
-            amountCents = parsed.amountPaise,
+            amountCents = requireNotNull(parsed.amountPaise),
             note = parsed.note.orEmpty(),
             categoryId = AppDatabase.OTHER_CATEGORY_ID,
             accountId = AppDatabase.DEFAULT_CASH_ACCOUNT_ID,
-            kind = parsed.kind,
+            kind = requireNotNull(parsed.kind),
             upiReference = parsed.reference,
             dedupKey = receipt.dedupKey,
             source = parsed.source,
-            payee = parsed.payee,
+            payee = requireNotNull(parsed.payee),
             categoryName = "Other",
             categoryEmoji = "📦",
             utcDay = calendar.get(Calendar.DAY_OF_YEAR),
@@ -174,32 +214,34 @@ class UpiShareWorker(appContext: Context, parameters: WorkerParameters) :
             localTimestampMs = timestamp,
         )
 
-        val duplicate = captureRepository.isDedupKeyAlreadyAdded(receipt.dedupKey) ||
-            (receipt.dedupKey == null && captureRepository.isAlreadyAdded(parsed.reference))
-        if (duplicate) {
-            val existingId = captureRepository.existingIdByDedupKey(receipt.dedupKey)
-                ?: captureRepository.existingId(parsed.reference)
-            queueStore.updateIfActive(queueId) {
-                it.copy(
-                    status = UpiShareQueueStatus.DUPLICATE,
-                    stage = "DUPLICATE",
-                    resultCode = 160,
-                    imagePath = file.absolutePath,
-                    existingTransactionId = existingId,
-                    source = parsed.source,
-                )
-            }
-            SharePipelineTrace.log("DUPLICATE", 160)
-            file.delete()
-            return Result.success()
-        }
-
-        when (captureRepository.save(transaction)) {
+        val saveResult = captureRepository.save(transaction)
+        when (saveResult) {
             is UpiSaveResult.Saved -> {
-                queueStore.updateIfActive(queueId) {
-                    it.copy(status = UpiShareQueueStatus.SAVED, stage = "SAVED", resultCode = 150, imagePath = null)
+                val updated = queueStore.updateIfActive(queueId) {
+                    it.copy(
+                        status = UpiShareQueueStatus.SAVED,
+                        stage = "SAVED",
+                        resultCode = 150,
+                        imagePath = null,
+                        amountPaise = parsed.amountPaise,
+                        payee = parsed.payee,
+                        timestampMillis = savedAtMillis,
+                        existingTransactionId = saveResult.transactionId,
+                        paymentStatus = parsed.status,
+                    )
                 }
-                SharePipelineTrace.log("SAVED", 150)
+                if (updated) {
+                    val undoRequest = OneTimeWorkRequestBuilder<UpiShareUndoTimeoutWorker>()
+                        .setInputData(workDataOf(UpiShareUndoTimeoutWorker.KEY_QUEUE_ID to queueId))
+                        .setInitialDelay(UpiShareQueuePolicy.AUTO_SAVE_UNDO_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        .build()
+                    WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+                        UpiShareUndoTimeoutWorker.uniqueWorkName(queueId),
+                        ExistingWorkPolicy.REPLACE,
+                        undoRequest,
+                    )
+                    SharePipelineTrace.log("SAVED", 150)
+                }
                 file.delete()
             }
             UpiSaveResult.AlreadyAdded -> {
@@ -210,6 +252,7 @@ class UpiShareWorker(appContext: Context, parameters: WorkerParameters) :
                         stage = "DUPLICATE",
                         resultCode = 161,
                         imagePath = null,
+                        reference = parsed.reference,
                         existingTransactionId = existingId,
                         source = parsed.source,
                     )

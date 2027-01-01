@@ -3,6 +3,8 @@ package com.example.expensetracker.data.upi
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import com.baidu.paddle.lite.MobileConfig
 import com.baidu.paddle.lite.PaddlePredictor
 import com.baidu.paddle.lite.PowerMode
@@ -202,6 +204,7 @@ internal class PaddleReceiptOcr private constructor(
 
     companion object {
         internal const val DETECTOR_LONG_SIDE = 960
+        internal const val ENGINE_NAME = "Paddle Lite / PP-OCRv3 slim"
         private const val RECOGNITION_HEIGHT = 48
         private const val RECOGNITION_WIDTH = 320
         private const val MIN_CROP_SIDE = 3
@@ -430,15 +433,50 @@ private fun decodeReceiptBitmap(file: File): Bitmap {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         },
     ) ?: throw IOException("Shared image could not be decoded")
-    val scale = min(1.0, PaddleReceiptOcr.DETECTOR_LONG_SIDE.toDouble() / max(decoded.width, decoded.height))
-    val width = max(1, (decoded.width * scale).roundToInt())
-    val height = max(1, (decoded.height * scale).roundToInt())
-    if (decoded.width == width && decoded.height == height) return decoded
+    val oriented = orientBitmap(decoded, exifOrientation(file))
+    if (oriented !== decoded) decoded.recycle()
+    val scale = min(1.0, PaddleReceiptOcr.DETECTOR_LONG_SIDE.toDouble() / max(oriented.width, oriented.height))
+    val width = max(1, (oriented.width * scale).roundToInt())
+    val height = max(1, (oriented.height * scale).roundToInt())
+    if (oriented.width == width && oriented.height == height) return oriented
     return try {
-        Bitmap.createScaledBitmap(decoded, width, height, true)
+        Bitmap.createScaledBitmap(oriented, width, height, true)
     } finally {
-        decoded.recycle()
+        oriented.recycle()
     }
+}
+
+private fun exifOrientation(file: File): Int = try {
+    ExifInterface(file.absolutePath).getAttributeInt(
+        ExifInterface.TAG_ORIENTATION,
+        ExifInterface.ORIENTATION_NORMAL,
+    )
+} catch (_: IOException) {
+    ExifInterface.ORIENTATION_NORMAL
+}
+
+private fun orientBitmap(bitmap: Bitmap, orientation: Int): Bitmap {
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+            matrix.setRotate(180f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.setRotate(90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.setRotate(-90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+        else -> return bitmap
+    }
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
 }
 
 private const val DB_THRESHOLD = 0.3f

@@ -12,9 +12,11 @@ import com.example.expensetracker.data.repository.TransactionRepository
 import com.example.expensetracker.data.upi.UpiShareQueueItem
 import com.example.expensetracker.data.upi.UpiShareQueueStatus
 import com.example.expensetracker.data.upi.UpiShareQueueStore
+import com.example.expensetracker.data.upi.UpiShareQueuePolicy
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.math.BigInteger
@@ -34,7 +36,7 @@ data class HomeUiState(
 )
 
 class HomeViewModel(
-    repo: TransactionRepository,
+    private val repo: TransactionRepository,
     accountRepository: AccountRepository,
     private val queueStore: UpiShareQueueStore,
 ) : ViewModel() {
@@ -51,6 +53,8 @@ class HomeViewModel(
         queueStore.items,
     ) { total, income, txns, balances, queueItems ->
         val monthTransactions = txns.filter { it.utcYear == year && it.utcMonth == month }
+        val savedReferences = txns.mapNotNull { it.upiReference?.trim()?.takeIf(String::isNotEmpty) }.toSet()
+        val visibleQueueItems = UpiShareQueuePolicy.visibleItemsAfterSavingReference(queueItems, savedReferences)
         HomeUiState(
             monthTotalCents = total,
             monthIncomeCents = income,
@@ -63,8 +67,11 @@ class HomeViewModel(
             accountBalances = balances,
             totalBalancePaise = AccountLedger.totalBalance(balances),
             isLoading = false,
-            upiQueueItems = queueItems,
-            needsReviewCount = queueItems.count { it.status == UpiShareQueueStatus.NEEDS_REVIEW },
+            upiQueueItems = visibleQueueItems.filter { item ->
+                item.status != UpiShareQueueStatus.SAVED ||
+                    UpiShareQueuePolicy.isUndoAvailable(item, System.currentTimeMillis())
+            },
+            needsReviewCount = visibleQueueItems.count { it.status == UpiShareQueueStatus.NEEDS_REVIEW },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -72,12 +79,39 @@ class HomeViewModel(
         initialValue = HomeUiState(),
     )
 
+    init {
+        viewModelScope.launch {
+            combine(repo.transactions, queueStore.items) { transactions, queueItems ->
+                val savedReferences = transactions.mapNotNull { it.upiReference?.trim()?.takeIf(String::isNotEmpty) }
+                    .toSet()
+                queueItems.filter { item -> UpiShareQueuePolicy.shouldAutoRemoveReview(item, savedReferences) }
+                    .map(UpiShareQueueItem::id)
+            }.collect { duplicateReviewIds ->
+                duplicateReviewIds.forEach { id -> queueStore.dismiss(id) }
+            }
+        }
+    }
+
     fun dismissQueueItem(item: UpiShareQueueItem) {
         dismissQueueItem(item.id)
     }
 
     fun dismissQueueItem(id: String) {
         viewModelScope.launch { queueStore.dismiss(id) }
+    }
+
+    fun retryQueueItem(id: String) {
+        viewModelScope.launch { queueStore.retryFailed(id) }
+    }
+
+    fun undoAutoSaved(item: UpiShareQueueItem) {
+        viewModelScope.launch {
+            val current = queueStore.get(item.id) ?: return@launch
+            if (!UpiShareQueuePolicy.isUndoAvailable(current, System.currentTimeMillis())) return@launch
+            val transactionId = current.existingTransactionId ?: return@launch
+            repo.delete(transactionId)
+            queueStore.dismiss(current.id)
+        }
     }
 
     class Factory(

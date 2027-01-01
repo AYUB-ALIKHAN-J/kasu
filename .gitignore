@@ -32,4 +32,5 @@ actions-runner/
 app-release-signed.apk
 app-release-signed.apk.idsig
 *.jks
-money/
+upi-lables/
+/parser

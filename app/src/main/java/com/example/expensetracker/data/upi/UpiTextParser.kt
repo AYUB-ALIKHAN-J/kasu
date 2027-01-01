@@ -35,7 +35,7 @@ data class ParsedUpiTransaction(
     val reviewReasons: List<String> = emptyList(),
 )
 
-/** Parses receipt text only; it deliberately has no Android or ML Kit dependencies. */
+/** Parses receipt text only; it deliberately has no Android or OCR-engine dependencies. */
 object UpiTextParser {
     private val currencyPattern = Regex("₹\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)")
     private val bareAmountPattern = Regex("^\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*$")

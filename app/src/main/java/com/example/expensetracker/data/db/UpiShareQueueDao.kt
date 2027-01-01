@@ -35,6 +35,18 @@ interface UpiShareQueueDao {
     }
 
     @Transaction
+    suspend fun updateIfStatus(
+        id: String,
+        expectedStatus: String,
+        transform: (UpiShareQueueEntity) -> UpiShareQueueEntity,
+    ): Boolean {
+        val item = get(id) ?: return false
+        if (item.status != expectedStatus) return false
+        upsert(transform(item))
+        return true
+    }
+
+    @Transaction
     suspend fun attachImagePath(id: String, imagePath: String) {
         val item = get(id) ?: return
         if (item.imagePath == null) upsert(item.copy(imagePath = imagePath))

@@ -277,6 +277,7 @@ private fun UpiDiagnosticsDetails(diagnostics: UpiOcrDiagnostics?) {
             diagnostics.ocrLineCount ?: 0,
         )
     } ?: stringResource(R.string.settings_upi_diag_not_reached)
+    val ocrEngine = diagnostics.ocrEngine ?: stringResource(R.string.settings_upi_diag_not_reached)
     val foundAmount = diagnosticResult(diagnostics.foundAmount)
     val foundPayee = diagnosticResult(diagnostics.foundPayee)
     val foundDate = diagnosticResult(diagnostics.foundDate)
@@ -300,6 +301,7 @@ private fun UpiDiagnosticsDetails(diagnostics: UpiOcrDiagnostics?) {
         Text(stringResource(R.string.settings_upi_diag_stage, stageLabel), style = MaterialTheme.typography.bodySmall)
         Text(stringResource(R.string.settings_upi_diag_image_opened, imageOpened), style = MaterialTheme.typography.bodySmall)
         Text(stringResource(R.string.settings_upi_diag_bitmap, bitmapSize), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.settings_upi_diag_engine, ocrEngine), style = MaterialTheme.typography.bodySmall)
         Text(ocrText, style = MaterialTheme.typography.bodySmall)
         Text(
             stringResource(R.string.settings_upi_diag_parser_fields, foundAmount, foundPayee, foundDate),

@@ -13,9 +13,9 @@ import kotlin.test.assertEquals
 
 class ReceiptShareParsingTest {
     @Test
-    fun `fake ML Kit lines pass through the share parser and mapper`() {
+    fun `fake Paddle lines pass through the share parser and mapper`() {
         val recognition = ReceiptOcrOutput(
-            engine = "ML Kit",
+            engine = "Paddle Lite / PP-OCRv3 slim",
             lines = ReceiptParser.extractLines(
                 listOf(
                     detected("Paid to", 40, 100),
@@ -35,7 +35,7 @@ class ReceiptShareParsingTest {
         val receipt = ReceiptParser.parse(recognition.lines, 1080.0, 2400.0)
         val parsed = ReceiptResultMapper.toParsedTransaction(receipt, recognition.lines)
 
-        assertEquals("ML Kit", recognition.engine)
+        assertEquals("Paddle Lite / PP-OCRv3 slim", recognition.engine)
         assertEquals(UpiSource.PHONEPE, parsed.source)
         assertEquals(UpiPaymentStatus.SUCCESS, parsed.status)
         assertEquals(TransactionKind.EXPENSE, parsed.kind)

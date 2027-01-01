@@ -124,15 +124,6 @@ fun HomeScreen(
             }
         }
 
-        if (state.needsReviewCount > 0) {
-            item(key = "upi-needs-review") {
-                StatCard(
-                    title = "UPI screenshots to review",
-                    value = state.needsReviewCount.toString(),
-                )
-            }
-        }
-
         state.upiQueueItems.filter {
             it.status == UpiShareQueueStatus.QUEUED || it.status == UpiShareQueueStatus.PROCESSING
         }.forEach { item ->
@@ -146,64 +137,162 @@ fun HomeScreen(
             }
         }
 
-        state.upiQueueItems.filter { it.status == UpiShareQueueStatus.NEEDS_REVIEW }.forEach { item ->
-            item(key = "upi-review-${item.id}") {
-                GroupedSection(title = "Needs review") {
-                    ListRow(
-                        title = sourceLabel(item.source),
-                        subtitle = item.reviewReasons.joinToString(" · ") { reason ->
-                            reason.replace('_', ' ').replaceFirstChar(Char::uppercase)
-                        }.ifBlank { "Screenshot ready to review" },
-                        onClick = { onOpenQueueItem(item.id) },
-                    )
-                }
-            }
-        }
-
-        state.upiQueueItems.filter { it.status == UpiShareQueueStatus.DUPLICATE }.forEach { item ->
-            item(key = "upi-duplicate-${item.id}") {
-                GroupedSection(title = "Already added") {
-                    ListRow(
-                        title = sourceLabel(item.source),
-                        subtitle = "View the existing entry",
-                        onClick = {
-                            item.existingTransactionId?.let(onOpenTransaction)
-                                ?: onDismissQueueItem(item.id)
-                        },
-                    )
-                }
-            }
-        }
-
-        state.upiQueueItems.filter { it.status == UpiShareQueueStatus.FAILED }.forEach { item ->
-            item(key = "upi-failed-${item.id}") {
-                GroupedSection(title = "Couldn't read this screenshot") {
-                    item.imagePath?.let { path ->
-                        val bitmap = remember(path) { BitmapFactory.decodeFile(path) }
-                        if (bitmap != null) {
-                            Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "Shared screenshot",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = AppDimensions.upiScreenshotPreviewMaxHeight)
-                                    .padding(AppSpacing.small),
-                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        val reviewItems = state.upiQueueItems.filter { it.status == UpiShareQueueStatus.NEEDS_REVIEW }
+        if (reviewItems.isNotEmpty()) {
+            item(key = "upi-needs-review") {
+                GroupedSection(title = "Needs review · ${reviewItems.size}") {
+                    reviewItems.forEach { reviewItem ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            reviewItem.imagePath?.let { path ->
+                                val bitmap = remember(path) { BitmapFactory.decodeFile(path) }
+                                if (bitmap != null) {
+                                    Image(
+                                        bitmap = bitmap.asImageBitmap(),
+                                        contentDescription = "${sourceLabel(reviewItem.source)} screenshot to review",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = AppDimensions.upiScreenshotPreviewMaxHeight)
+                                            .padding(AppSpacing.small)
+                                            .clickable { onOpenQueueItem(reviewItem.id) },
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                    )
+                                }
+                            }
+                            ListRow(
+                                title = sourceLabel(reviewItem.source),
+                                subtitle = reviewItem.reviewReasons.joinToString(" · ") { reason ->
+                                    reason.replace('_', ' ').replaceFirstChar(Char::uppercase)
+                                }.ifBlank { "Screenshot ready to review" },
+                                onClick = { onOpenQueueItem(reviewItem.id) },
+                            )
+                            ReviewFieldRow(
+                                label = "Amount",
+                                value = reviewItem.amountPaise?.let(MoneyFormatter::format) ?: "Missing",
+                                needsReview = reviewItem.amountPaise == null || reviewItem.reviewReasons.any {
+                                    it.contains("amount") || it.contains("masked")
+                                },
+                            )
+                            ReviewFieldRow(
+                                label = "Payee",
+                                value = reviewItem.payee?.takeIf(String::isNotBlank) ?: "Missing",
+                                needsReview = reviewItem.payee.isNullOrBlank() || reviewItem.reviewReasons.any {
+                                    it.contains("payee") || it.contains("party")
+                                },
+                            )
+                            ReviewFieldRow(
+                                label = "Reference",
+                                value = reviewItem.reference?.takeIf(String::isNotBlank) ?: "Missing",
+                                needsReview = reviewItem.reference.isNullOrBlank() || reviewItem.reviewReasons.any {
+                                    it.contains("reference")
+                                },
+                            )
+                            ReviewFieldRow(
+                                label = "Date and time",
+                                value = reviewItem.timestampMillis?.let { "Detected" } ?: "Missing",
+                                needsReview = reviewItem.timestampMillis == null || reviewItem.reviewReasons.any {
+                                    it.contains("date") || it.contains("time")
+                                },
+                            )
+                            ReviewFieldRow(
+                                label = "Direction",
+                                value = reviewItem.kind?.replace('_', ' ') ?: "Missing",
+                                needsReview = reviewItem.kind.isNullOrBlank() || reviewItem.reviewReasons.any {
+                                    it.contains("direction") || it.contains("kind")
+                                },
                             )
                         }
                     }
-                    ListRow(
-                        title = "Dismiss",
-                        subtitle = "Remove this failed share",
-                        onClick = { onDismissQueueItem(item.id) },
-                    )
                 }
             }
         }
 
-        item(key = "home-upi-share-queue-label") {
-            SectionLabel(text = stringResource(R.string.home_upi_share_queue))
+        val duplicateItems = state.upiQueueItems.filter { it.status == UpiShareQueueStatus.DUPLICATE }
+        if (duplicateItems.isNotEmpty()) {
+            item(key = "upi-duplicates") {
+                GroupedSection(title = "Already added") {
+                    duplicateItems.forEach { duplicateItem ->
+                    ListRow(
+                        title = sourceLabel(duplicateItem.source),
+                        subtitle = "View the existing entry",
+                        onClick = {
+                            duplicateItem.existingTransactionId?.let(onOpenTransaction)
+                                ?: onDismissQueueItem(duplicateItem.id)
+                        },
+                    )
+                    }
+                }
+            }
         }
+
+        val failedItems = state.upiQueueItems.filter { it.status == UpiShareQueueStatus.FAILED }
+        if (failedItems.isNotEmpty()) {
+            item(key = "upi-failed-items") {
+                GroupedSection(title = "Couldn't read these screenshots") {
+                    failedItems.forEach { failedItem ->
+                        failedItem.imagePath?.let { path ->
+                            val bitmap = remember(path) { BitmapFactory.decodeFile(path) }
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    contentDescription = "Shared screenshot that could not be read",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = AppDimensions.upiScreenshotPreviewMaxHeight)
+                                        .padding(AppSpacing.small),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                )
+                            }
+                        }
+                        ListRow(
+                            title = sourceLabel(failedItem.source),
+                            subtitle = "Retry processing this screenshot",
+                            onClick = { viewModel.retryQueueItem(failedItem.id) },
+                        )
+                        ListRow(
+                            title = "Dismiss",
+                            subtitle = "Remove this failed share",
+                            onClick = { onDismissQueueItem(failedItem.id) },
+                        )
+                    }
+                }
+            }
+        }
+
+        val undoItems = state.upiQueueItems.filter { it.status == UpiShareQueueStatus.SAVED }
+        if (undoItems.isNotEmpty()) {
+            item(key = "upi-autosaved-undo") {
+                GroupedSection(title = "Auto-saved") {
+                    undoItems.forEach { savedItem ->
+                        ListRow(
+                            title = sourceLabel(savedItem.source),
+                            subtitle = "Saved automatically · Undo available for 5 minutes",
+                            onClick = { viewModel.undoAutoSaved(savedItem) },
+                            trailingContent = {
+                                Text(
+                                    text = "Undo",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewFieldRow(label: String, value: String, needsReview: Boolean) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppSpacing.medium, vertical = AppSpacing.xSmall),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        val color = if (needsReview) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = color)
+        Text(text = value, style = MaterialTheme.typography.bodySmall, color = color)
     }
 }
 

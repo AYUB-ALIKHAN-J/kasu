@@ -41,6 +41,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import com.example.expensetracker.data.upi.UpiShareQueueItem
+import com.example.expensetracker.data.upi.UpiShareQueuePolicy
 import com.example.expensetracker.data.upi.UpiShareQueueStatus
 import com.example.expensetracker.data.upi.UpiShareQueueStore
 
@@ -373,7 +374,12 @@ class UpiCaptureViewModel(
                 }
                 when (captureRepository.save(transaction)) {
                     is UpiSaveResult.Saved -> {
-                        activeShareId?.let { queueStore.dismiss(it.toString()) }
+                        activeShareId?.let { shareId ->
+                            val queueItem = queueStore.get(shareId.toString())
+                            if (queueItem != null && UpiShareQueuePolicy.shouldDismissAfterManualSave(queueItem)) {
+                                queueStore.dismiss(queueItem.id)
+                            }
+                        }
                         deleteActiveImage()
                         _uiState.update { it.copy(phase = UpiReviewPhase.SAVED, isSaving = false) }
                     }

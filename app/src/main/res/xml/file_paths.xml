@@ -3,4 +3,7 @@
     <files-path
         name="update_apks"
         path="updates/" />
+    <cache-path
+        name="share_test"
+        path="share-test/" />
 </paths>

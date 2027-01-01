@@ -83,7 +83,13 @@ private fun TransactionRow(
             stringResource(transaction.kind.labelResource()),
             transaction.payee?.takeIf(String::isNotBlank),
             transaction.note.takeIf(String::isNotBlank),
-            stringResource(R.string.upi_source_badge).takeIf { transaction.source != null },
+            transaction.source?.let { source ->
+                when (source) {
+                    com.example.expensetracker.data.upi.UpiSource.GPAY -> stringResource(R.string.saved_from_gpay)
+                    com.example.expensetracker.data.upi.UpiSource.PHONEPE -> stringResource(R.string.saved_from_phonepe)
+                    com.example.expensetracker.data.upi.UpiSource.OTHER_UPI -> null
+                }
+            },
         ).joinToString(" · "),
         leadingContent = {
             Text(text = transaction.categoryEmoji, style = MaterialTheme.typography.titleLarge)

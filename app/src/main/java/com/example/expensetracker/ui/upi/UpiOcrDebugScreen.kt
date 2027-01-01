@@ -120,7 +120,7 @@ internal fun UpiOcrDebugScreen(
                 }
             }
 
-            if (state.inputPath != null || state.widthPx != null || state.foundText != null) {
+            if (state.engine != null || state.widthPx != null || state.foundText != null) {
                 item(key = "ocr-result") {
                     GroupedSection(title = stringResource(R.string.upi_ocr_debug_result_title)) {
                         Column(
@@ -129,18 +129,9 @@ internal fun UpiOcrDebugScreen(
                                 .padding(AppSpacing.medium),
                             verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
                         ) {
-                            state.inputPath?.let { path ->
+                            state.engine?.let { engine ->
                                 Text(
-                                    stringResource(
-                                        R.string.upi_ocr_debug_input_path,
-                                        stringResource(
-                                            when (path) {
-                                                OcrInputPath.FILE -> R.string.upi_ocr_debug_file_path
-                                                OcrInputPath.BITMAP -> R.string.upi_ocr_debug_bitmap_path
-                                                OcrInputPath.NONE -> R.string.upi_ocr_debug_no_path
-                                            },
-                                        ),
-                                    ),
+                                    stringResource(R.string.settings_upi_diag_engine, engine),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
@@ -168,16 +159,16 @@ internal fun UpiOcrDebugScreen(
                             }
                             if (errorClassName != null) {
                                 Text(
-                                    stringResource(R.string.upi_ocr_debug_error_class, errorClassName),
+                                    stringResource(
+                                        R.string.upi_ocr_debug_error_stage,
+                                        state.errorStage.orEmpty(),
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.error,
                                 )
                                 Text(
-                                    stringResource(
-                                        R.string.upi_ocr_debug_error_message,
-                                        state.errorMessage.orEmpty(),
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    stringResource(R.string.upi_ocr_debug_error_class, errorClassName),
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.error,
                                 )
                             }
@@ -186,19 +177,6 @@ internal fun UpiOcrDebugScreen(
                 }
             }
 
-            state.recognizedText?.let { rawText ->
-                item(key = "ocr-raw-text") {
-                    GroupedSection(title = stringResource(R.string.upi_ocr_debug_raw_text_title)) {
-                        Text(
-                            text = rawText.ifEmpty { stringResource(R.string.upi_ocr_debug_empty_text) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(AppSpacing.medium),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
         }
     }
 }

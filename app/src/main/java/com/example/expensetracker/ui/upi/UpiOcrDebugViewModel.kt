@@ -1,17 +1,14 @@
 package com.example.expensetracker.ui.upi
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.example.expensetracker.data.upi.PaddleOcrRuntime
+import com.example.expensetracker.data.upi.PaddleReceiptOcr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -27,22 +24,15 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
-internal enum class OcrInputPath {
-    FILE,
-    BITMAP,
-    NONE,
-}
-
 internal data class OcrDebugUiState(
     val isReading: Boolean = false,
-    val inputPath: OcrInputPath? = null,
+    val engine: String? = null,
     val widthPx: Int? = null,
     val heightPx: Int? = null,
     val foundText: Boolean? = null,
     val lineCount: Int? = null,
-    val recognizedText: String? = null,
+    val errorStage: String? = null,
     val errorClassName: String? = null,
-    val errorMessage: String? = null,
 )
 
 internal class UpiOcrDebugViewModel(
@@ -69,64 +59,48 @@ internal class UpiOcrDebugViewModel(
 
     private suspend fun readOnIoDispatcher(uri: Uri): OcrDebugUiState = withContext(ioDispatcher) {
         var copiedFile: File? = null
-        var fallbackBitmap: Bitmap? = null
-        var inputPath: OcrInputPath? = null
         var imageWidth: Int? = null
         var imageHeight: Int? = null
+        var stage = "copy"
 
         try {
             copiedFile = copyToPrivateCache(uri)
+            stage = "dimensions"
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(copiedFile.absolutePath, bounds)
-            imageWidth = bounds.outWidth
-            imageHeight = bounds.outHeight
+            val orientation = readExifOrientation(copiedFile)
+            val swapsDimensions = orientation in ORIENTATIONS_THAT_SWAP_DIMENSIONS
+            imageWidth = if (swapsDimensions) bounds.outHeight else bounds.outWidth
+            imageHeight = if (swapsDimensions) bounds.outWidth else bounds.outHeight
             validateImageDimensions(imageWidth, imageHeight)
 
-            val inputImage = try {
-                val image = InputImage.fromFilePath(context, Uri.fromFile(copiedFile))
-                inputPath = OcrInputPath.FILE
-                image
-            } catch (filePathError: Exception) {
-                try {
-                    fallbackBitmap = BitmapFactory.decodeFile(copiedFile.absolutePath)
-                        ?: throw IOException("The copied image could not be decoded as a bitmap.")
-                    val rotationDegrees = readExifRotation(copiedFile)
-                    InputImage.fromBitmap(fallbackBitmap, rotationDegrees).also {
-                        inputPath = OcrInputPath.BITMAP
-                    }
-                } catch (bitmapError: Exception) {
-                    inputPath = OcrInputPath.NONE
-                    throw BitmapFallbackException(filePathError, bitmapError)
-                }
-            }
-
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            val text = try {
-                Tasks.await(recognizer.process(inputImage)).text
-            } finally {
-                recognizer.close()
-            }
+            stage = "model-load"
+            val paddle = PaddleOcrRuntime.modelOrThrow(context)
+            stage = "recognition"
+            val lines = paddle.recognize(
+                file = copiedFile,
+                imageWidth = imageWidth,
+                imageHeight = imageHeight,
+                coroutineContext = currentCoroutineContext(),
+            )
             OcrDebugUiState(
-                inputPath = inputPath,
+                engine = PaddleReceiptOcr.ENGINE_NAME,
                 widthPx = imageWidth,
                 heightPx = imageHeight,
-                foundText = text.isNotBlank(),
-                lineCount = text.lineSequence().count(String::isNotBlank),
-                recognizedText = text,
+                foundText = lines.isNotEmpty(),
+                lineCount = lines.size,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            val displayError = error.cause ?: error
             OcrDebugUiState(
-                inputPath = inputPath,
+                engine = PaddleReceiptOcr.ENGINE_NAME,
                 widthPx = imageWidth,
                 heightPx = imageHeight,
-                errorClassName = displayError.javaClass.simpleName,
-                errorMessage = error.message ?: displayError.message.orEmpty(),
+                errorStage = stage,
+                errorClassName = error.javaClass.simpleName,
             )
         } finally {
-            fallbackBitmap?.recycle()
             copiedFile?.delete()
         }
     }
@@ -177,27 +151,20 @@ internal class UpiOcrDebugViewModel(
         }
     }
 
-    private fun readExifRotation(file: File): Int = try {
-        when (
-            ExifInterface(file.absolutePath).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL,
-            )
-        ) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270
-            else -> 0
-        }
+    private fun readExifOrientation(file: File): Int = try {
+        ExifInterface(file.absolutePath).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL,
+        )
     } catch (_: IOException) {
-        0
+        ExifInterface.ORIENTATION_NORMAL
     }
 
     private fun errorState(error: Exception): OcrDebugUiState {
         val displayError = error.cause ?: error
         return OcrDebugUiState(
             errorClassName = displayError.javaClass.simpleName,
-            errorMessage = error.message ?: displayError.message.orEmpty(),
+            errorStage = "copy",
         )
     }
 
@@ -212,19 +179,16 @@ internal class UpiOcrDebugViewModel(
             UpiOcrDebugViewModel(applicationContext, ioDispatcher) as T
     }
 
-    private class BitmapFallbackException(
-        filePathError: Exception,
-        bitmapError: Exception,
-    ) : IOException(
-        "File path input failed (${filePathError.javaClass.simpleName}); " +
-            "bitmap fallback failed (${bitmapError.javaClass.simpleName}): ${bitmapError.message}",
-        bitmapError,
-    )
-
     private companion object {
         const val DEBUG_CACHE_DIRECTORY = "upi-ocr-debug"
         const val COPY_BUFFER_SIZE = 8 * 1024
         const val MAX_IMAGE_BYTES = 25L * 1024L * 1024L
         const val MAX_IMAGE_PIXELS = 24_000_000L
+        val ORIENTATIONS_THAT_SWAP_DIMENSIONS = setOf(
+            ExifInterface.ORIENTATION_TRANSPOSE,
+            ExifInterface.ORIENTATION_ROTATE_90,
+            ExifInterface.ORIENTATION_TRANSVERSE,
+            ExifInterface.ORIENTATION_ROTATE_270,
+        )
     }
 }

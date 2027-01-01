@@ -6,6 +6,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
 import com.example.expensetracker.data.db.AppDatabase
 import com.example.expensetracker.data.db.UpiShareQueueEntity
 import kotlinx.coroutines.flow.Flow
@@ -85,7 +89,66 @@ class UpiShareQueueStore(context: Context) {
 
     suspend fun attachImagePath(id: String, imagePath: String) {
         migrateLegacyItemsIfNeeded()
-        dao.attachImagePath(id, imagePath)
+        IMAGE_REPLACEMENT_MUTEX.withLock {
+            val file = File(imagePath)
+            val imageHash = UpiShareImageHash.calculate(file)
+            val current = dao.get(id)?.toQueueItem() ?: return
+            val queueItems = dao.observeAll().first().map { it.toQueueItem() }
+            val replacedIds = UpiShareQueuePolicy.duplicatePendingImageIds(queueItems, id, imageHash)
+            val replacedFiles = replacedIds.mapNotNull { duplicateId ->
+                dao.get(duplicateId)?.imagePath?.takeIf { it != imagePath }
+            }
+            dao.upsert(current.copy(imagePath = imagePath, dedupKey = imageHash).toEntity())
+            replacedIds.forEach { duplicateId -> dao.delete(duplicateId) }
+            replacedFiles.forEach(UpiShareQueueFileCleaner::deleteScreenshot)
+        }
+    }
+
+    suspend fun retryFailed(id: String): Boolean {
+        migrateLegacyItemsIfNeeded()
+        val item = dao.get(id)?.toQueueItem() ?: return false
+        if (item.status != UpiShareQueueStatus.FAILED || item.imagePath?.let(::File)?.isFile != true) return false
+        val updated = dao.updateIfStatus(id, UpiShareQueueStatus.FAILED.name) { row ->
+            row.copy(
+                status = UpiShareQueueStatus.QUEUED.name,
+                stage = "SHARE_RECEIVED",
+                resultCode = 100,
+                amountPaise = null,
+                payee = null,
+                note = null,
+                timestampMillis = null,
+                accountLastFourDigits = null,
+                reference = null,
+                kind = null,
+                existingTransactionId = null,
+                reviewReasons = "",
+                paymentStatus = null,
+            )
+        }
+        if (updated) {
+            val workManager = WorkManager.getInstance(appContext)
+            val timeoutRequest = OneTimeWorkRequestBuilder<UpiShareTimeoutWorker>()
+                .setInputData(workDataOf(UpiShareTimeoutWorker.KEY_QUEUE_ID to id))
+                .setInitialDelay(UpiShareTimeoutPolicy.TIMEOUT_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .build()
+            workManager.enqueueUniqueWork(
+                UpiShareTimeoutWorker.uniqueWorkName(id),
+                ExistingWorkPolicy.REPLACE,
+                timeoutRequest,
+            )
+            val request = OneTimeWorkRequestBuilder<UpiShareWorker>()
+                .setInputData(workDataOf(UpiShareWorker.KEY_QUEUE_ID to id))
+                .addTag("upi-share-$id")
+                .build()
+            workManager.enqueueUniqueWork("upi-share-retry-$id", ExistingWorkPolicy.REPLACE, request)
+        }
+        return updated
+    }
+
+    suspend fun expireAutoSaved(id: String) {
+        migrateLegacyItemsIfNeeded()
+        val item = dao.get(id)?.toQueueItem() ?: return
+        if (UpiShareQueuePolicy.shouldExpireAutoSaved(item, System.currentTimeMillis())) dismiss(id)
     }
 
     suspend fun isActive(id: String): Boolean {
@@ -96,8 +159,11 @@ class UpiShareQueueStore(context: Context) {
     suspend fun dismiss(id: String) {
         migrateLegacyItemsIfNeeded()
         val item = dao.get(id)?.toQueueItem()
-        dao.delete(id)
-        item?.imagePath?.let(::File)?.delete()
+        if (item == null) {
+            dao.delete(id)
+        } else {
+            UpiShareQueuePolicy.dismiss(item) { queueId -> dao.delete(queueId) }
+        }
     }
 
     suspend fun get(id: String): UpiShareQueueItem? {
@@ -112,7 +178,7 @@ class UpiShareQueueStore(context: Context) {
 
             val legacyItems = preferences.asMap().mapNotNull { (key, value) ->
                 if (!key.name.startsWith(KEY_PREFIX) || value !is String) null else decode(value)
-            }
+        }
             dao.upsertAll(legacyItems.map { it.toEntity() })
             legacyDataStore.edit { current ->
                 current.asMap().keys
@@ -197,5 +263,6 @@ class UpiShareQueueStore(context: Context) {
     private companion object {
         const val KEY_PREFIX = "upi_share_"
         val LEGACY_MIGRATED_KEY = booleanPreferencesKey("upi_share_queue_migrated_to_room")
+        val IMAGE_REPLACEMENT_MUTEX = Mutex()
     }
 }
