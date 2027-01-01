@@ -17,6 +17,8 @@ import com.example.expensetracker.data.repository.UpiCaptureRepository
 import com.example.expensetracker.data.repository.UpiSaveResult
 import com.example.expensetracker.data.repository.normalizePayeeName
 import com.example.expensetracker.data.upi.ParsedUpiTransaction
+import com.example.expensetracker.data.upi.ReceiptParser
+import com.example.expensetracker.data.upi.ReceiptResultMapper
 import com.example.expensetracker.data.upi.UpiImageProcessor
 import com.example.expensetracker.data.upi.UpiPaymentStatus
 import com.example.expensetracker.data.upi.UpiSource
@@ -38,6 +40,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import com.example.expensetracker.data.upi.UpiShareQueueItem
+import com.example.expensetracker.data.upi.UpiShareQueueStatus
+import com.example.expensetracker.data.upi.UpiShareQueueStore
 
 enum class UpiReviewPhase {
     IDLE,
@@ -73,6 +78,7 @@ data class UpiOcrDiagnostics(
     val bitmapHeightPx: Int? = null,
     val ocrReturnedText: Boolean? = null,
     val ocrLineCount: Int? = null,
+    val ocrEngine: String? = null,
     val foundAmount: Boolean? = null,
     val foundPayee: Boolean? = null,
     val foundDate: Boolean? = null,
@@ -92,6 +98,8 @@ data class UpiReviewUiState(
     val canEditKind: Boolean = true,
     val accountLastFourDigits: String? = null,
     val upiReference: String = "",
+    val dedupKey: String? = null,
+    val reviewReasons: List<String> = emptyList(),
     val selectedAccountId: Long? = null,
     val selectedCategoryId: Long? = null,
     val accounts: List<Account> = emptyList(),
@@ -108,6 +116,7 @@ class UpiCaptureViewModel(
     private val accountRepository: AccountRepository,
     private val captureRepository: UpiCaptureRepository,
     ioDispatcher: CoroutineDispatcher,
+    private val queueStore: UpiShareQueueStore,
 ) : ViewModel() {
 
     private val imageProcessor = UpiImageProcessor(context.applicationContext, ioDispatcher)
@@ -161,28 +170,38 @@ class UpiCaptureViewModel(
                         )
                     }
                     thumbnail = imageProcessor.thumbnail(importedFile)
-                    val openedImage = imageProcessor.openForRecognition(importedFile)
                     updateDiagnostics {
                         it.copy(
                             stage = UpiDiagnosticsStage.IMAGE_OPENED,
                             imageOpened = true,
                         )
                     }
-                    val recognizedText = imageProcessor.recognize(openedImage)
+                    val recognition = imageProcessor.recognizeReceipt(
+                        importedFile,
+                        dimensions.widthPx,
+                        dimensions.heightPx,
+                    )
                     updateDiagnostics {
                         it.copy(
                             stage = UpiDiagnosticsStage.OCR_COMPLETE,
-                            ocrReturnedText = recognizedText.isNotBlank(),
-                            ocrLineCount = recognizedText.lineSequence().count(String::isNotBlank),
+                            ocrReturnedText = recognition.lines.isNotEmpty(),
+                            ocrLineCount = recognition.lines.size,
+                            ocrEngine = recognition.engine,
                         )
                     }
-                    parsed = UpiTextParser.parse(recognizedText)
+                    val receipt = ReceiptParser.parse(
+                        recognition.lines,
+                        dimensions.widthPx.toDouble(),
+                        dimensions.heightPx.toDouble(),
+                    )
+                    parsed = ReceiptResultMapper.toParsedTransaction(receipt, recognition.lines)
                 } else {
                     updateDiagnostics {
                         it.copy(
                             stage = UpiDiagnosticsStage.TEXT_RECEIVED,
                             ocrReturnedText = null,
                             ocrLineCount = null,
+                            ocrEngine = null,
                         )
                     }
                     parsed = UpiTextParser.parse(share.text.orEmpty())
@@ -191,8 +210,6 @@ class UpiCaptureViewModel(
                 recordParsedDiagnostics(parsed)
                 populateReview(share.id, parsed, thumbnail)
             } catch (error: CancellationException) {
-                importedFile?.delete()
-                if (activeImageFile == importedFile) activeImageFile = null
                 throw error
             } catch (_: Exception) {
                 if (activeShareId != share.id) return@launch
@@ -207,6 +224,9 @@ class UpiCaptureViewModel(
                     categories = categoryRepository.categories.first(),
                     notice = UpiReviewNotice.IMAGE_READ_FAILED,
                 )
+            } finally {
+                importedFile?.delete()
+                if (activeImageFile == importedFile) activeImageFile = null
             }
         }
     }
@@ -245,7 +265,8 @@ class UpiCaptureViewModel(
         val accountId = parsed.accountLastFourDigits?.let { digits ->
             accounts.firstOrNull { it.lastFourDigits == digits }?.id
         }
-        val duplicate = captureRepository.isAlreadyAdded(parsed.reference)
+        val duplicate = captureRepository.isAlreadyAdded(parsed.reference) ||
+            captureRepository.isDedupKeyAlreadyAdded(parsed.dedupKey)
         if (activeShareId != shareId) return
         val notice = when {
             duplicate -> UpiReviewNotice.ALREADY_ADDED
@@ -265,6 +286,8 @@ class UpiCaptureViewModel(
             canEditKind = parsed.kind == null,
             accountLastFourDigits = parsed.accountLastFourDigits,
             upiReference = parsed.reference.orEmpty(),
+            dedupKey = parsed.dedupKey,
+            reviewReasons = parsed.reviewReasons,
             selectedAccountId = accountId,
             selectedCategoryId = categoryId,
             accounts = accounts,
@@ -330,6 +353,7 @@ class UpiCaptureViewModel(
             kind = kind,
             transferToAccountId = null,
             upiReference = current.upiReference.trim().takeIf(String::isNotEmpty),
+            dedupKey = current.dedupKey,
             source = current.source,
             payee = current.payee.trim(),
             categoryName = category.name,
@@ -349,6 +373,7 @@ class UpiCaptureViewModel(
                 }
                 when (captureRepository.save(transaction)) {
                     is UpiSaveResult.Saved -> {
+                        activeShareId?.let { queueStore.dismiss(it.toString()) }
                         deleteActiveImage()
                         _uiState.update { it.copy(phase = UpiReviewPhase.SAVED, isSaving = false) }
                     }
@@ -418,6 +443,7 @@ class UpiCaptureViewModel(
         private val accountRepository: AccountRepository,
         private val captureRepository: UpiCaptureRepository,
         private val ioDispatcher: CoroutineDispatcher,
+        private val queueStore: UpiShareQueueStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -427,6 +453,36 @@ class UpiCaptureViewModel(
                 accountRepository,
                 captureRepository,
                 ioDispatcher,
+                queueStore,
             ) as T
     }
+
+    fun onQueueReview(id: String) {
+        processingJob?.cancel()
+        processingJob = viewModelScope.launch {
+            val item = queueStore.get(id) ?: return@launch
+            if (item.status != UpiShareQueueStatus.NEEDS_REVIEW) return@launch
+            activeShareId = item.id.toLongOrNull()
+            val imageFile = item.imagePath?.let(::File)?.takeIf(File::isFile)
+            activeImageFile = imageFile
+            val thumbnail = imageFile?.let { runCatching { imageProcessor.thumbnail(it) }.getOrNull() }
+            val kind = item.kind?.let { runCatching { TransactionKind.valueOf(it) }.getOrNull() }
+            val parsed = ParsedUpiTransaction(
+                source = item.source,
+                status = item.paymentStatus ?: UpiPaymentStatus.UNKNOWN,
+                kind = kind,
+                amountPaise = item.amountPaise,
+                payee = item.payee,
+                note = item.note,
+                timestampMillis = item.timestampMillis,
+                accountLastFourDigits = item.accountLastFourDigits,
+                reference = item.reference,
+                transactionId = null,
+                dedupKey = item.dedupKey,
+                reviewReasons = item.reviewReasons,
+            )
+            populateReview(item.id.toLongOrNull() ?: 0L, parsed, thumbnail)
+        }
+    }
 }
+

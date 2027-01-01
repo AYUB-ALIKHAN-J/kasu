@@ -29,6 +29,21 @@ class UpiCaptureRepository(
         database.transactionDao().hasUpiReference(normalizedReference)
     }
 
+    suspend fun existingId(reference: String?): Long? = withContext(ioDispatcher) {
+        val normalizedReference = reference?.trim()?.takeIf(String::isNotEmpty) ?: return@withContext null
+        database.transactionDao().getIdByUpiReference(normalizedReference)
+    }
+
+    suspend fun isDedupKeyAlreadyAdded(dedupKey: String?): Boolean = withContext(ioDispatcher) {
+        val normalizedKey = dedupKey?.trim()?.takeIf(String::isNotEmpty) ?: return@withContext false
+        database.transactionDao().hasDedupKey(normalizedKey)
+    }
+
+    suspend fun existingIdByDedupKey(dedupKey: String?): Long? = withContext(ioDispatcher) {
+        val normalizedKey = dedupKey?.trim()?.takeIf(String::isNotEmpty) ?: return@withContext null
+        database.transactionDao().getIdByDedupKey(normalizedKey)
+    }
+
     suspend fun save(transaction: Transaction): UpiSaveResult = withContext(ioDispatcher) {
         database.withTransaction {
             val entity = TransactionEntity(
@@ -40,6 +55,7 @@ class UpiCaptureRepository(
                 kind = transaction.kind.name,
                 transferToAccountId = null,
                 upiReference = transaction.upiReference?.trim()?.takeIf(String::isNotEmpty),
+                dedupKey = transaction.dedupKey?.trim()?.takeIf(String::isNotEmpty),
                 source = transaction.source?.name,
                 payee = transaction.payee?.trim()?.takeIf(String::isNotEmpty),
                 utcDay = transaction.utcDay,

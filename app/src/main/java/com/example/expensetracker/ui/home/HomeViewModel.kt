@@ -9,10 +9,14 @@ import com.example.expensetracker.data.model.TransactionKind
 import com.example.expensetracker.data.repository.AccountLedger
 import com.example.expensetracker.data.repository.AccountRepository
 import com.example.expensetracker.data.repository.TransactionRepository
+import com.example.expensetracker.data.upi.UpiShareQueueItem
+import com.example.expensetracker.data.upi.UpiShareQueueStatus
+import com.example.expensetracker.data.upi.UpiShareQueueStore
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.math.BigInteger
 import java.util.Calendar
 
@@ -25,11 +29,14 @@ data class HomeUiState(
     val accountBalances: List<AccountBalance> = emptyList(),
     val totalBalancePaise: Long = 0L,
     val isLoading: Boolean = true,
+    val upiQueueItems: List<UpiShareQueueItem> = emptyList(),
+    val needsReviewCount: Int = 0,
 )
 
 class HomeViewModel(
     repo: TransactionRepository,
     accountRepository: AccountRepository,
+    private val queueStore: UpiShareQueueStore,
 ) : ViewModel() {
 
     private val cal = Calendar.getInstance()
@@ -41,7 +48,8 @@ class HomeViewModel(
         repo.monthIncomeTotal(year, month),
         repo.transactions,
         accountRepository.balances,
-    ) { total, income, txns, balances ->
+        queueStore.items,
+    ) { total, income, txns, balances, queueItems ->
         val monthTransactions = txns.filter { it.utcYear == year && it.utcMonth == month }
         HomeUiState(
             monthTotalCents = total,
@@ -55,6 +63,8 @@ class HomeViewModel(
             accountBalances = balances,
             totalBalancePaise = AccountLedger.totalBalance(balances),
             isLoading = false,
+            upiQueueItems = queueItems,
+            needsReviewCount = queueItems.count { it.status == UpiShareQueueStatus.NEEDS_REVIEW },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -62,12 +72,21 @@ class HomeViewModel(
         initialValue = HomeUiState(),
     )
 
+    fun dismissQueueItem(item: UpiShareQueueItem) {
+        dismissQueueItem(item.id)
+    }
+
+    fun dismissQueueItem(id: String) {
+        viewModelScope.launch { queueStore.dismiss(id) }
+    }
+
     class Factory(
         private val repo: TransactionRepository,
         private val accountRepository: AccountRepository,
+        private val queueStore: UpiShareQueueStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            HomeViewModel(repo, accountRepository) as T
+            HomeViewModel(repo, accountRepository, queueStore) as T
     }
 }

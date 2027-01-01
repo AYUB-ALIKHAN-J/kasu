@@ -35,6 +35,7 @@ import com.example.expensetracker.data.db.AppDatabase.Companion.DEFAULT_CASH_ACC
         Index("account_id"),
         Index("transfer_to_account_id"),
         Index(value = ["upi_reference"], unique = true),
+        Index(value = ["dedup_key"], unique = true),
     ],
 )
 data class TransactionEntity(
@@ -47,6 +48,7 @@ data class TransactionEntity(
     @ColumnInfo(name = "kind", defaultValue = "EXPENSE") val kind: String = "EXPENSE",
     @ColumnInfo(name = "transfer_to_account_id") val transferToAccountId: Long? = null,
     @ColumnInfo(name = "upi_reference", defaultValue = "NULL") val upiReference: String? = null,
+    @ColumnInfo(name = "dedup_key", defaultValue = "NULL") val dedupKey: String? = null,
     @ColumnInfo(name = "source", defaultValue = "NULL") val source: String? = null,
     @ColumnInfo(name = "payee", defaultValue = "NULL") val payee: String? = null,
     @ColumnInfo(name = "utc_day") val utcDay: Int,

@@ -16,6 +16,7 @@ data class TransactionWithCategory(
     val kind: String,
     val transferToAccountId: Long?,
     val upiReference: String?,
+    val dedupKey: String?,
     val source: String?,
     val payee: String?,
     val categoryName: String,
@@ -34,7 +35,8 @@ interface TransactionDao {
                t.category_id AS categoryId,
              t.account_id AS accountId, t.kind AS kind,
              t.transfer_to_account_id AS transferToAccountId,
-               t.upi_reference AS upiReference, t.source AS source, t.payee AS payee,
+               t.upi_reference AS upiReference, t.dedup_key AS dedupKey,
+               t.source AS source, t.payee AS payee,
                c.name AS categoryName, c.emoji AS categoryEmoji,
                t.utc_day AS utcDay, t.utc_month AS utcMonth, t.utc_year AS utcYear,
                t.local_timestamp_ms AS localTimestampMs
@@ -51,7 +53,8 @@ interface TransactionDao {
                t.category_id AS categoryId,
              t.account_id AS accountId, t.kind AS kind,
              t.transfer_to_account_id AS transferToAccountId,
-               t.upi_reference AS upiReference, t.source AS source, t.payee AS payee,
+               t.upi_reference AS upiReference, t.dedup_key AS dedupKey,
+               t.source AS source, t.payee AS payee,
                c.name AS categoryName, c.emoji AS categoryEmoji,
                t.utc_day AS utcDay, t.utc_month AS utcMonth, t.utc_year AS utcYear,
                t.local_timestamp_ms AS localTimestampMs
@@ -70,6 +73,15 @@ interface TransactionDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE upi_reference = :reference)")
     suspend fun hasUpiReference(reference: String): Boolean
+
+    @Query("SELECT id FROM transactions WHERE upi_reference = :reference LIMIT 1")
+    suspend fun getIdByUpiReference(reference: String): Long?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE dedup_key = :dedupKey)")
+    suspend fun hasDedupKey(dedupKey: String): Boolean
+
+    @Query("SELECT id FROM transactions WHERE dedup_key = :dedupKey LIMIT 1")
+    suspend fun getIdByDedupKey(dedupKey: String): Long?
 
     @Update
     suspend fun update(transaction: TransactionEntity)

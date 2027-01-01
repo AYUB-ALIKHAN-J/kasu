@@ -11,6 +11,7 @@ import com.example.expensetracker.data.repository.UpiCaptureRepository
 import com.example.expensetracker.data.update.DataStoreUpdateStateStore
 import com.example.expensetracker.data.update.GitHubReleaseDataSource
 import com.example.expensetracker.data.update.UpdateRepository
+import com.example.expensetracker.data.upi.UpiShareQueueStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 
@@ -32,4 +33,5 @@ class AppContainer(context: Context) {
         releaseDataSource = GitHubReleaseDataSource(),
         apkDirectory = File(context.filesDir, "updates"),
     )
+    val upiShareQueueStore = UpiShareQueueStore(context)
 }

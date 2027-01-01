@@ -162,4 +162,7 @@
     <string name="upi_notice_save_failed">Couldn’t save this transaction. Try again.</string>
     <string name="upi_cancel_review">Cancel</string>
     <string name="upi_source_badge">UPI</string>
+    <string name="saved_from_gpay">Saved from GPay</string>
+    <string name="saved_from_phonepe">Saved from PhonePe</string>
+    <string name="home_upi_share_queue">UPI share outcomes</string>
 </resources>

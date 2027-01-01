@@ -8,8 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [CategoryEntity::class, AccountEntity::class, TransactionEntity::class, PayeeCategoryEntity::class],
-    version = 3,
+    entities = [
+        CategoryEntity::class,
+        AccountEntity::class,
+        TransactionEntity::class,
+        PayeeCategoryEntity::class,
+        UpiShareQueueEntity::class,
+    ],
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -18,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun transactionDao(): TransactionDao
     abstract fun payeeCategoryDao(): PayeeCategoryDao
+    abstract fun upiShareQueueDao(): UpiShareQueueDao
 
     companion object {
         const val OTHER_CATEGORY_ID = 1L
@@ -110,6 +117,48 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `dedup_key` TEXT DEFAULT NULL")
+                db.execSQL(
+                    "UPDATE `transactions` SET `dedup_key` = lower(`source`) || ':utr:' || `upi_reference` " +
+                        "WHERE `upi_reference` IS NOT NULL AND length(`upi_reference`) = 12 " +
+                        "AND `upi_reference` NOT GLOB '*[^0-9]*' AND `source` IS NOT NULL"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_transactions_dedup_key` " +
+                        "ON `transactions` (`dedup_key`)"
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `upi_share_queue` (
+                        `id` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `image_path` TEXT,
+                        `stage` TEXT NOT NULL,
+                        `result_code` INTEGER NOT NULL,
+                        `amount_paise` INTEGER,
+                        `payee` TEXT,
+                        `note` TEXT,
+                        `timestamp_millis` INTEGER,
+                        `account_last_four_digits` TEXT,
+                        `reference` TEXT,
+                        `kind` TEXT,
+                        `existing_transaction_id` INTEGER,
+                        `dedup_key` TEXT,
+                        `review_reasons` TEXT NOT NULL,
+                        `payment_status` TEXT,
+                        PRIMARY KEY(`id`)
+                    )""".trimIndent()
+                )
+            }
+        }
+
         @Volatile private var INSTANCE: AppDatabase? = null
 
         fun getInstance(context: Context): AppDatabase =
@@ -134,7 +183,7 @@ abstract class AppDatabase : RoomDatabase() {
                             )
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

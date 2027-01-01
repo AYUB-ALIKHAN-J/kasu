@@ -31,6 +31,8 @@ data class ParsedUpiTransaction(
     val accountLastFourDigits: String?,
     val reference: String?,
     val transactionId: String? = null,
+    val dedupKey: String? = null,
+    val reviewReasons: List<String> = emptyList(),
 )
 
 /** Parses receipt text only; it deliberately has no Android or ML Kit dependencies. */

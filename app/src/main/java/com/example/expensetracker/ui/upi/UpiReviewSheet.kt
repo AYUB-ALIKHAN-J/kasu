@@ -109,6 +109,13 @@ fun UpiReviewContent(
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
+        if (state.reviewReasons.isNotEmpty()) {
+            GroupedSection(title = "Review reasons") {
+                state.reviewReasons.forEach { reason ->
+                    ListRow(title = reason.replace('_', ' ').replaceFirstChar(Char::uppercase))
+                }
+            }
+        }
         GroupedSection(title = stringResource(R.string.upi_payment_details)) {
             Column(
                 modifier = Modifier.padding(AppSpacing.medium),

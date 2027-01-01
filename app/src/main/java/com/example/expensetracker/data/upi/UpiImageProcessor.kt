@@ -4,10 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -20,14 +16,11 @@ import java.util.UUID
 class UpiImageProcessor(
     private val context: Context,
     private val ioDispatcher: CoroutineDispatcher,
+    private val receiptOcrAdapter: ReceiptOcrAdapter = AndroidReceiptOcrAdapter(context, ioDispatcher),
 ) {
     data class ImageDimensions(
         val widthPx: Int,
         val heightPx: Int,
-    )
-
-    data class OpenedOcrImage(
-        val inputImage: InputImage,
     )
 
     suspend fun cleanupPrivateCopies() = withContext(ioDispatcher) {
@@ -47,7 +40,7 @@ class UpiImageProcessor(
                     throw IOException("Unsupported image URI")
                 }
                 val mimeType = context.contentResolver.getType(uri)
-                if (mimeType?.startsWith("image/", ignoreCase = true) != true) {
+                if (mimeType != null && !mimeType.startsWith("image/", ignoreCase = true)) {
                     throw IOException("Unsupported image type")
                 }
 
@@ -93,19 +86,11 @@ class UpiImageProcessor(
         ImageDimensions(bounds.outWidth, bounds.outHeight)
     }
 
-    suspend fun openForRecognition(file: File): OpenedOcrImage = withContext(ioDispatcher) {
-        val image = InputImage.fromFilePath(context, Uri.fromFile(file))
-        OpenedOcrImage(image)
-    }
-
-    suspend fun recognize(openedImage: OpenedOcrImage): String = withContext(ioDispatcher) {
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        try {
-            Tasks.await(recognizer.process(openedImage.inputImage)).text
-        } finally {
-            recognizer.close()
-        }
-    }
+    suspend fun recognizeReceipt(
+        file: File,
+        imageWidth: Int,
+        imageHeight: Int,
+    ): ReceiptOcrOutput = receiptOcrAdapter.recognize(file, imageWidth, imageHeight)
 
     suspend fun thumbnail(file: File): Bitmap? = withContext(ioDispatcher) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

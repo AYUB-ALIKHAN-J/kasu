@@ -9,6 +9,7 @@ import com.example.expensetracker.data.db.AccountEntity
 import com.example.expensetracker.data.db.AppDatabase
 import com.example.expensetracker.data.db.CategoryEntity
 import com.example.expensetracker.data.db.TransactionEntity
+import com.example.expensetracker.data.db.UpiShareQueueEntity
 import com.example.expensetracker.data.model.Transaction
 import com.example.expensetracker.data.model.TransactionKind
 import com.example.expensetracker.data.repository.UpiCaptureRepository
@@ -85,6 +86,24 @@ class UpiCaptureRoomTest {
     }
 
     @Test
+    fun duplicateDedupKeyIsRejectedEvenWhenTheReferenceDiffers() = runTest {
+        val first = captureRepository.save(
+            sampleTransaction(reference = "000000000012", dedupKey = "phonepe:utr:000000000111"),
+        )
+        val duplicate = captureRepository.save(
+            sampleTransaction(reference = "000000000013", dedupKey = "phonepe:utr:000000000111"),
+        )
+
+        assertTrue(first is UpiSaveResult.Saved)
+        assertEquals(UpiSaveResult.AlreadyAdded, duplicate)
+        database.openHelper.readableDatabase
+            .query("SELECT COUNT(*) FROM transactions WHERE dedup_key = 'phonepe:utr:000000000111'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+    }
+
+    @Test
     fun categoryMemoryMatchesTheSameNormalizedPayee() = runTest {
         assertTrue(captureRepository.save(sampleTransaction(categoryId = 6L)) is UpiSaveResult.Saved)
 
@@ -138,16 +157,111 @@ class UpiCaptureRoomTest {
         migrated.close()
     }
 
+    @Test
+    fun migrationThreeToFourAddsDedupKeyAndBackfillsTwelveDigitUtr() {
+        val databaseName = "upi-dedup-migration-test"
+        migrationHelper.createDatabase(databaseName, 3).apply {
+            execSQL(
+                "INSERT INTO categories(id, name, emoji, is_seeded) VALUES(?, ?, ?, ?)",
+                arrayOf<Any>(1, "Other", "📦", 1),
+            )
+            execSQL(
+                "INSERT INTO accounts(id, name, type, opening_balance_paise, last_four_digits, allow_negative, created_at_millis) " +
+                    "VALUES(?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any?>(1, "Cash", "CASH", 0L, null, 1, 0L),
+            )
+            execSQL(
+                """INSERT INTO transactions(
+                    id, amount_cents, note, category_id, account_id, kind, transfer_to_account_id,
+                    upi_reference, source, payee, utc_day, utc_month, utc_year, local_timestamp_ms
+                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                arrayOf<Any?>(42, 12_345L, "Fake entry", 1, 1, "EXPENSE", null,
+                    "000000000123", "PHONEPE", "Fake payee", 23, 4, 2025, 1_744_000_000_000L),
+            )
+            close()
+        }
+
+        val migrated = migrationHelper.runMigrationsAndValidate(
+            databaseName,
+            4,
+            true,
+            AppDatabase.MIGRATION_3_4,
+        )
+        migrated.query("SELECT dedup_key FROM transactions WHERE id = 42").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("phonepe:utr:000000000123", cursor.getString(0))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrationFourToFiveCreatesPersistentUpiReviewQueue() {
+        val databaseName = "upi-queue-migration-test"
+        migrationHelper.createDatabase(databaseName, 4).close()
+
+        val migrated = migrationHelper.runMigrationsAndValidate(
+            databaseName,
+            5,
+            true,
+            AppDatabase.MIGRATION_4_5,
+        )
+        migrated.query("SELECT COUNT(*) FROM upi_share_queue").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun roomQueueTransitionsAreAtomicAndPreserveScreenshotForReview() = runTest {
+        val queueDao = database.upiShareQueueDao()
+        queueDao.upsert(
+            UpiShareQueueEntity(
+                id = "fake-queue-id",
+                status = "PROCESSING",
+                source = "GPAY",
+                imagePath = "/private/fake-screenshot.img",
+                stage = "OCR_STARTED",
+                resultCode = 125,
+                amountPaise = null,
+                payee = null,
+                note = null,
+                timestampMillis = null,
+                accountLastFourDigits = null,
+                reference = null,
+                kind = null,
+                existingTransactionId = null,
+                dedupKey = null,
+                reviewReasons = "missing_amount\nmissing_datetime",
+                paymentStatus = null,
+            ),
+        )
+
+        val changed = queueDao.updateIfActive("fake-queue-id") { item ->
+            item.copy(status = "NEEDS_REVIEW", stage = "PARSER_RESULT", resultCode = 140)
+        }
+        val item = queueDao.get("fake-queue-id")
+
+        assertTrue(changed)
+        assertEquals("NEEDS_REVIEW", item?.status)
+        assertEquals("/private/fake-screenshot.img", item?.imagePath)
+        assertEquals("missing_amount\nmissing_datetime", item?.reviewReasons)
+        assertFalse(queueDao.updateIfActive("fake-queue-id") { it.copy(status = "FAILED") })
+    }
+
     private fun sampleTransaction(
         note: String = "Payment",
         categoryId: Long = AppDatabase.OTHER_CATEGORY_ID,
+        reference: String = "000000000012",
+        dedupKey: String? = null,
     ) = Transaction(
         amountCents = 1_250L,
         note = note,
         categoryId = categoryId,
         accountId = AppDatabase.DEFAULT_CASH_ACCOUNT_ID,
         kind = TransactionKind.EXPENSE,
-        upiReference = "000000000012",
+        upiReference = reference,
+        dedupKey = dedupKey,
         source = UpiSource.PHONEPE,
         payee = "Test Cinema Merchant",
         categoryName = "Other",

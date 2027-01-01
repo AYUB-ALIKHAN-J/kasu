@@ -118,6 +118,7 @@ fun ExpenseTrackerApp(
             accountRepository = container.accountRepository,
             captureRepository = container.upiCaptureRepository,
             ioDispatcher = container.ioDispatcher,
+            queueStore = container.upiShareQueueStore,
         ),
     )
     val sharedIntent by incomingShare.collectAsStateWithLifecycle()
@@ -253,8 +254,15 @@ fun ExpenseTrackerApp(
                                 factory = HomeViewModel.Factory(
                                     container.transactionRepository,
                                     container.accountRepository,
+                                    container.upiShareQueueStore,
                                 ),
                             ),
+                            onOpenQueueItem = { id ->
+                                upiCaptureViewModel.onQueueReview(id)
+                                showUpiReview = true
+                            },
+                            onOpenTransaction = ::openEditor,
+                            onDismissQueueItem = { id -> scope.launch { container.upiShareQueueStore.dismiss(id) } },
                         )
                     }
                     entry<TransactionsDestination> {

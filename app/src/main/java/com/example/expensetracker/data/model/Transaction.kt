@@ -11,6 +11,7 @@ data class Transaction(
     val kind: TransactionKind = TransactionKind.EXPENSE,
     val transferToAccountId: Long? = null,
     val upiReference: String? = null,
+    val dedupKey: String? = null,
     val source: UpiSource? = null,
     val payee: String? = null,
     val categoryName: String,
