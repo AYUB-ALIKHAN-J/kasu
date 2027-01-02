@@ -24,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -40,8 +43,10 @@ class SharedImageImporter(
     private val privateDirectory: File,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    suspend fun copy(uri: Uri, shareId: String): File = withContext(dispatcher) {
-        val directory = File(privateDirectory, "payment-shares").apply { check(mkdirs() || isDirectory) }
+    internal val shareDirectory = File(privateDirectory, "payment-shares")
+
+    suspend fun copy(uri: Uri, shareId: String): File = runInterruptible(dispatcher) {
+        val directory = shareDirectory.apply { check(mkdirs() || isDirectory) }
         val target = File(directory, "$shareId.image")
         val temporary = File(directory, "$shareId.tmp")
         try {
@@ -53,6 +58,14 @@ class SharedImageImporter(
             temporary.delete()
             target.delete()
             throw error
+        }
+    }
+
+    suspend fun deleteUnreferencedFiles(referencedPaths: Set<String>) = withContext(dispatcher) {
+        shareDirectory.listFiles()?.forEach { file ->
+            if (file.isFile && file.extension in setOf("tmp", "image") && file.absolutePath !in referencedPaths) {
+                file.delete()
+            }
         }
     }
 }
@@ -68,10 +81,15 @@ class PaymentShareProcessor(
     private val clockMillis: () -> Long = System::currentTimeMillis,
     private val createId: () -> String = { UUID.randomUUID().toString() },
 ) {
+    private val shareFilesMutex = Mutex()
+
     suspend fun process(uri: Uri): ShareOutcome {
         val id = createId()
-        return execute(id, SHARE_TIMEOUT_MILLIS) { importer.copy(uri, id) }
+        return process(id, uri)
     }
+
+    suspend fun process(queueId: String, uri: Uri): ShareOutcome =
+        execute(queueId, SHARE_TIMEOUT_MILLIS) { importer.copy(uri, queueId) }
 
     suspend fun processCopied(queueId: String, image: File, remainingTimeoutMillis: Long): ShareOutcome =
         execute(queueId, remainingTimeoutMillis.coerceAtLeast(1L)) { image }
@@ -80,30 +98,44 @@ class PaymentShareProcessor(
         var row: PaymentShareQueueEntity? = null
         return try {
             withTimeout(timeoutMillis) {
-                val privateImage = copyImage()
-                val now = clockMillis()
-                row = PaymentShareQueueEntity(
-                    id = id,
-                    status = QueueStatus.PROCESSING.name,
-                    imagePath = privateImage.absolutePath,
-                    createdAtMillis = now,
-                    updatedAtMillis = now,
-                )
-                queueDao.insert(row!!)
-                runOcrAndRoute(row!!, privateImage)
+                val (processingRow, privateImage) = shareFilesMutex.withLock {
+                    val copiedImage = copyImage()
+                    UpiShareLog.copied()
+                    val now = clockMillis()
+                    val processingRow = PaymentShareQueueEntity(
+                        id = id,
+                        status = QueueStatus.PROCESSING.name,
+                        imagePath = copiedImage.absolutePath,
+                        createdAtMillis = now,
+                        updatedAtMillis = now,
+                    )
+                    row = processingRow
+                    queueDao.insert(processingRow)
+                    processingRow to copiedImage
+                }
+                runOcrAndRoute(processingRow, privateImage)
             }
         } catch (error: TimeoutCancellationException) {
-            UpiShareLog.failed("OCR_RAN", error)
+            val failedStage = if (row == null) "COPIED" else "OCR_RAN"
+            UpiShareLog.failed(failedStage, error)
             markFailed(row, id, "timeout")
-            ShareOutcome.Failed(id, "timeout", "OCR_RAN")
+            ShareOutcome.Failed(id, "timeout", failedStage)
         } catch (error: CancellationException) {
             markFailed(row, id, "cancelled")
             throw error
         } catch (error: Exception) {
             val safeCode = safeFailureCode(error)
-            UpiShareLog.failed("PARSED", error)
+            val failedStage = if (row == null) "COPIED" else "PARSED"
+            UpiShareLog.failed(failedStage, error)
             markFailed(row, id, safeCode)
-            ShareOutcome.Failed(id, safeCode, "PARSED")
+            ShareOutcome.Failed(id, safeCode, failedStage)
+        }
+    }
+
+    suspend fun cleanupAbandonedFiles() {
+        shareFilesMutex.withLock {
+            val referencedPaths = queueDao.getRetainedImagePaths().toSet()
+            importer.deleteUnreferencedFiles(referencedPaths)
         }
     }
 

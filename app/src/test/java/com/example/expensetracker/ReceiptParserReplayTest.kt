@@ -48,9 +48,18 @@ class ReceiptParserReplayTest {
                         ReceiptParser.normalizedDatetimeForComparison(actualValue as? String)
                     ) differences += "$fileName:$field"
                 } else if (field == "review_reasons") {
-                    val expectedReasons = (expectedValue as? List<*>)?.map { it.toString() }?.sorted() ?: emptyList()
+                    val expectedReasons = (expectedValue as? List<*>)
+                        ?.map { it.toString() }
+                        ?.toMutableSet()
+                        ?: mutableSetOf()
+                    if (golden["app"] == "phonepe") {
+                        val utr = golden["utr"] as? String
+                        if (utr?.matches(Regex("^\\d{12}$")) != true) expectedReasons += "missing_utr"
+                        if ((golden["party"] as? String).isNullOrBlank()) expectedReasons += "missing_party"
+                        if ((golden["account"] as? String).isNullOrBlank()) expectedReasons += "missing_account"
+                    }
                     val actualReasons = (actualValue as? List<*>)?.map { it.toString() }?.sorted() ?: emptyList()
-                    if (expectedReasons != actualReasons) differences += "$fileName:$field"
+                    if (expectedReasons != actualReasons.toSet()) differences += "$fileName:$field"
                 } else if (normalizeNumber(expectedValue) != normalizeNumber(actualValue)) {
                     differences += "$fileName:$field"
                 }
@@ -105,6 +114,26 @@ class ReceiptParserReplayTest {
         assertEquals(31.0, guarded.amount)
         assertTrue(guarded.needsReview)
         assertTrue("account_row_amount_mismatch" in guarded.reviewReasons)
+    }
+
+    @Test
+    fun phonePeMissingUtrPartyAndAccountHaveSpecificReviewReasons() {
+        val page = OcrPage(
+            width = 1080,
+            height = 1600,
+            lines = listOf(
+                line("PhonePe Transaction ID", 0.05f, 0.02f),
+                line("T1234567890123456", 0.05f, 0.04f),
+                line("09:30 am on 31 Dec 2026", 0.05f, 0.06f),
+                line("Paid to", 0.05f, 0.14f),
+                line("₹25", 0.89f, 0.21f),
+            ),
+        )
+
+        val parsed = ReceiptParser.parse(page)
+
+        assertTrue(parsed.needsReview)
+        assertTrue(setOf("missing_utr", "missing_party", "missing_account").all(parsed.reviewReasons::contains))
     }
 
     @Test

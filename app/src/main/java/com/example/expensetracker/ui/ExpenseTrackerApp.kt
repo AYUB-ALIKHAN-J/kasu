@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +109,8 @@ fun ExpenseTrackerApp(
     val backStack = rememberNavBackStack(HomeDestination)
     val currentDestination = backStack.lastOrNull()
     val paymentShareOutcome by shareOutcome.collectAsStateWithLifecycle(initialValue = null)
+    val pendingPaymentReviews by container.paymentShareQueueDao.observeReviewItems()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val reduceMotion = rememberReduceMotionPreference()
     val updateViewModel: UpdateViewModel = viewModel(
         factory = UpdateViewModel.Factory(container.updateRepository),
@@ -191,6 +194,22 @@ fun ExpenseTrackerApp(
                         }
                     } else {
                         null
+                    },
+                    actions = {
+                        if (pendingPaymentReviews.isNotEmpty() && currentDestination !is PaymentReviewDestination) {
+                            TextButton(
+                                onClick = {
+                                    backStack.add(PaymentReviewDestination(pendingPaymentReviews.first().id))
+                                },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        R.string.payment_review_pending_count,
+                                        pendingPaymentReviews.size,
+                                    ),
+                                )
+                            }
+                        }
                     },
                 )
             },

@@ -66,6 +66,11 @@ object ReceiptParser {
         val base = initial.copy(datetime = initial.datetime ?: fallbackDatetime(lines))
         val reasons = base.reviewReasons.toMutableSet()
         if (base.amount == null) reasons += "missing_amount"
+        if (base.app == "phonepe") {
+            if (!utrPattern.matches(base.utr.orEmpty())) reasons += "missing_utr"
+            if (base.party.isNullOrBlank()) reasons += "missing_party"
+            if (base.account.isNullOrBlank()) reasons += "missing_account"
+        }
         if (base.amount != null) {
             val amountString = base.amount.toString().removeSuffix(".0")
             if (lines.any { isDateLikeAmount(it.ocr.text, amountString) }) reasons += "amount_collides_with_date"

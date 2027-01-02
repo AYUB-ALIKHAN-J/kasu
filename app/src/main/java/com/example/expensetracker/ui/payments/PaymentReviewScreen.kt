@@ -56,6 +56,26 @@ fun PaymentReviewScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val reviewReasons = state.item?.reviewReasons.orEmpty()
+            .lineSequence()
+            .map { it.trim() }
+            .filter(String::isNotEmpty)
+            .toList()
+        if (reviewReasons.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.payment_review_reasons_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                reviewReasons.forEach { reason ->
+                    Text(
+                        text = "• ${reviewReasonLabel(reason)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         OutlinedTextField(
             value = state.amount,
             onValueChange = viewModel::onAmountChanged,
@@ -119,6 +139,26 @@ fun PaymentReviewScreen(
             Text(if (state.saving) stringResource(R.string.payment_review_saving) else stringResource(R.string.save))
         }
     }
+}
+
+@Composable
+private fun reviewReasonLabel(reason: String): String = when (reason) {
+    "unknown_app" -> stringResource(R.string.payment_review_reason_unknown_app)
+    "missing_amount" -> stringResource(R.string.payment_review_reason_missing_amount)
+    "missing_utr" -> stringResource(R.string.payment_review_reason_missing_utr)
+    "missing_or_invalid_utr" -> stringResource(R.string.payment_review_reason_missing_or_invalid_utr)
+    "missing_party" -> stringResource(R.string.payment_review_reason_missing_party)
+    "missing_account" -> stringResource(R.string.payment_review_reason_missing_account)
+    "missing_datetime" -> stringResource(R.string.payment_review_reason_missing_datetime)
+    "invalid_datetime" -> stringResource(R.string.payment_review_reason_invalid_datetime)
+    "amount_collides_with_date" -> stringResource(R.string.payment_review_reason_amount_collision)
+    "amount_on_masked_phone_line" -> stringResource(R.string.payment_review_reason_masked_phone_amount)
+    "account_row_amount_mismatch" -> stringResource(R.string.payment_review_reason_account_amount_mismatch)
+    "account_unmatched" -> stringResource(R.string.payment_review_reason_account_unmatched)
+    "missing_dedup_key" -> stringResource(R.string.payment_review_reason_missing_dedup_key)
+    "gpay_tx_id_ambiguous" -> stringResource(R.string.payment_review_reason_ambiguous_gpay_id)
+    "ledger_balance_guard" -> stringResource(R.string.payment_review_reason_balance_guard)
+    else -> reason.replace('_', ' ').replaceFirstChar(Char::titlecase)
 }
 
 @Composable

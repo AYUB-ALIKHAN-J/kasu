@@ -21,6 +21,9 @@ interface PaymentShareQueueDao {
     @Query("SELECT * FROM payment_share_queue WHERE status = 'REVIEW' ORDER BY created_at_millis DESC")
     fun observeReviewItems(): Flow<List<PaymentShareQueueEntity>>
 
+    @Query("SELECT image_path FROM payment_share_queue WHERE status IN ('PROCESSING', 'REVIEW', 'FAILED') AND image_path IS NOT NULL")
+    suspend fun getRetainedImagePaths(): List<String>
+
     @Query("SELECT * FROM payment_share_queue WHERE status = 'PROCESSING' AND updated_at_millis <= :cutoffMillis")
     suspend fun getStaleProcessing(cutoffMillis: Long): List<PaymentShareQueueEntity>
 
